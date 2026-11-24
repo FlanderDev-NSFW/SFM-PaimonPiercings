@@ -1,64 +1,67 @@
 using System;
 using BepInEx;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
+using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
-using PaimonPiercings.Logic;
 
 namespace PaimonPiercings
 {
+    /// <summary>
+    /// The nipple jewellery of Paimon (the djinn of Magi): a gold ring through each nipple and a gold chain from it to a gold
+    /// armlet with a ruby. Only a visual: nothing is held, blocked or saved. The models are made in code (Logic/Jewels.cs).
+    /// </summary>
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
-    // Hard dependency on another mod (so it loads first and its types are usable):
-    // [BepInDependency("com.TetoraFetora.SFMCosplayLoaderMod", BepInDependency.DependencyFlags.HardDependency)]
-    // Optional integration (reach it by reflection; it may be absent or a different version):
-    // [BepInDependency("SFM_custom_mission_v2", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class Plugin : BasePlugin
     {
         public const string PluginGuid = "FlanderDev.SFM.PaimonPiercings";
         public const string PluginName = "PaimonPiercings";
-        public const string PluginVersion = "0.1.0";
+        public const string PluginVersion = "1.0.0";
 
         internal static ManualLogSource Logger;
+        // public: tunable live with the bridge (game set)
+        public static ConfigEntry<bool> Worn;
+        public static ConfigEntry<KeyCode> ToggleKey;
+        public static ConfigEntry<string> Gold, Ruby;
+        public static ConfigEntry<float> Shine, Outline, ArmletSize, ArmletPosition, CrestAngle, RingSize, DepthCm, ChainLength, Damping, Gravity;
+        public static ConfigEntry<int> DebugDisable;
 
         public override void Load()
         {
             Logger = Log;
+            Worn = Config.Bind("General", "Worn", false,
+                "She wears the jewellery (applies live). In game: Inventory > Costume > General (Upper Body) > Paimon's Nipple Chains, or the toggle key.");
+            ToggleKey = Config.Bind("General", "ToggleKey", KeyCode.F7, "Key that puts the jewellery on and takes it off (None = no key).");
+            Gold = Config.Bind("Look", "Gold", "F0B93A", "Colour of the metal (RRGGBB; applies live).");
+            Ruby = Config.Bind("Look", "Ruby", "E0306E", "Colour of the armlets' stones (RRGGBB; applies live).");
+            Shine = Config.Bind("Look", "Shine", 1.5f, new ConfigDescription("Brightness of the metal (applies live).", new AcceptableValueRange<float>(0.5f, 3f)));
+            Outline = Config.Bind("Look", "Outline", 0.4f, new ConfigDescription("Width of the dark outline (0 = none; applies live).", new AcceptableValueRange<float>(0f, 2f)));
+            ArmletSize = Config.Bind("Look", "ArmletSize", 1f, new ConfigDescription(
+                "Height of the armlets and size of their details (1 = as drawn, for the thickness of her arm; applies live).", new AcceptableValueRange<float>(0.5f, 1.5f)));
+            ArmletPosition = Config.Bind("Look", "ArmletPosition", 0.66f, new ConfigDescription(
+                "Where the armlets' middles sit on her upper arms (0 = shoulder, 1 = elbow; applies live).", new AcceptableValueRange<float>(0.3f, 0.8f)));
+            CrestAngle = Config.Bind("Look", "CrestAngle", 30f, new ConfigDescription(
+                "Where the armlets' crests with the stones face (degrees; 0 = outwards, 90 = forwards; applies live).", new AcceptableValueRange<float>(-90f, 180f)));
+            RingSize = Config.Bind("Look", "RingSize", 1f, new ConfigDescription(
+                "Size of the nipple rings (follows her nipple size setting; applies live).", new AcceptableValueRange<float>(0.3f, 3f)));
+            DepthCm = Config.Bind("Look", "DepthCm", 0.22f, new ConfigDescription(
+                "How far behind the nipple's tip the rings go through it (cm, scales with the nipple; applies live).", new AcceptableValueRange<float>(0f, 2f)));
+            ChainLength = Config.Bind("Chains", "Length", 0.72f, new ConfigDescription(
+                "Length of the chains as a share of the way from the nipple over the shoulder down to the armlet (applies live). When a pose " +
+                "needs more, beads come out of the armlets.", new AcceptableValueRange<float>(0.45f, 1.2f)));
+            Damping = Config.Bind("Chains", "Damping", 1.5f, new ConfigDescription(
+                "How quickly a swing dies down (share of the speed lost per second; applies live).", new AcceptableValueRange<float>(0f, 20f)));
+            Gravity = Config.Bind("Chains", "Gravity", 1f, new ConfigDescription("Gravity on the chains relative to the real one (applies live).", new AcceptableValueRange<float>(0f, 3f)));
+            DebugDisable = Config.Bind("Debug", "Disable", 0, "Bit mask for tests (live): 1 = no collisions, 2 = round armlets, 4 = no chains, 8 = ignore clothes.");
 
-            // Custom MonoBehaviours must be registered with IL2CPP before they can be added.
-            ClassInjector.RegisterTypeInIl2Cpp<ModBehaviour>();
-            AddComponent<ModBehaviour>();
-
-            Logger.LogInfo(GreetingPolicy.Greeting(PluginName, PluginVersion));
-            // Acceptance markers let ./tools/dev.ps1 wait-log detect that a condition really happened in game.
-            Logger.LogInfo("[SFM-ACCEPT] load: plugin loaded and behaviour attached");
-        }
-    }
-
-    /// <summary>
-    /// Injected MonoBehaviour. Rules (see .github/instructions/il2cpp-interop.instructions.md):
-    /// the IntPtr constructor is mandatory; keep Il2Cpp-visible members to simple types; mark managed-only
-    /// helpers [HideFromIl2Cpp]; never throw out of Update.
-    /// </summary>
-    public sealed class ModBehaviour : MonoBehaviour
-    {
-        private int _frames;
-
-        public ModBehaviour(IntPtr pointer) : base(pointer) { }
-
-        private void Update()
-        {
-            _frames++;
-            try
-            {
-                // Legacy Input.GetKeyDown works in this game (CollarAsset's hotkeys use it).
-                if (Input.GetKeyDown(KeyCode.F8))
-                    Plugin.Logger.LogInfo("[SFM-ACCEPT] hotkey: F8 pressed after " + _frames + " frames");
-            }
-            catch (Exception error)
-            {
-                Plugin.Logger.LogWarning("Update failed: " + error.Message);
-            }
+            Models.Start();
+            try { CostumeItem.Apply(new Harmony(PluginGuid)); }
+            catch (Exception e) { Logger.LogError("costume menu hooks failed, the jewellery is put on with the key or the config only: " + e); }
+            ClassInjector.RegisterTypeInIl2Cpp<JewelController>();
+            AddComponent<JewelController>();
+            Logger.LogInfo("[SFM-ACCEPT] load: " + PluginName + " " + PluginVersion + " ready (" + (Worn.Value ? "worn" : "off") + ", key " + ToggleKey.Value + ")");
         }
     }
 }

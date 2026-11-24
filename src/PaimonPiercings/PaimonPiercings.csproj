@@ -3,9 +3,10 @@
 
   <PropertyGroup>
     <AssemblyName>PaimonPiercings</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>PaimonPiercings</RootNamespace>
-    <Version>0.1.0</Version>
-    <Description>PaimonPiercings - SecretFlasherManaka BepInEx IL2CPP mod</Description>
+    <Version>1.0.0</Version>
+    <Description>PaimonPiercings - nipple rings with chains to ruby armlets, after Paimon of Magi; only a visual (SecretFlasherManaka, BepInEx IL2CPP)</Description>
   </PropertyGroup>
 
   <!-- Compile the shared SfmKit sources into this DLL (remove this line if you do not use it). -->

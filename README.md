@@ -1,6 +1,8 @@
-# PaimonPiercings 0.1.0
+# PaimonPiercings 1.0.0
 
-TODO: what the mod does, in a sentence or two for players of **Secret Flasher Manaka**.
+The nipple jewellery of **Paimon**, the djinn of *Magi: The Labyrinth of Magic*, for **Secret Flasher Manaka**: a gold ring through
+each nipple, closed by a bead, and a gold chain of oval beads from it to a gold armlet with a ruby on the upper arm. Only a visual:
+it holds nothing, blocks nothing and makes no sound. A fan-made mod, not connected with the series' makers.
 
 ## Requirements
 - Secret Flasher Manaka (tested with v1.1.3)
@@ -10,15 +12,23 @@ TODO: what the mod does, in a sentence or two for players of **Secret Flasher Ma
 Extract the zip into the game folder (the folder with `SecretFlasherManaka.exe`). You get `BepInEx/plugins/PaimonPiercings/`.
 
 ## How to use
-TODO: keys and where it is in the game.
+- Inventory > Costume > General (Upper Body) > **Paimon's Nipple Chains** (always owned), or press **F7**.
+- The armlets shape themselves to her arms and the rings follow her nipple size. The chains swing with her and lie on her body; when
+  a pose needs more chain (arms up), beads come out of the armlets.
+- Over a tight top the rings sit on the cloth. Under a coat the armlets are hidden, under a closed coat everything is.
+- It can be worn together with NipplePiercings (they do not know of each other: both would sit on the nipple).
 
 ## Settings
-`BepInEx/config/FlanderDev.SFM.PaimonPiercings.cfg` (created on the first start).
+`BepInEx/config/FlanderDev.SFM.PaimonPiercings.cfg` (created on the first start); all apply live:
+colours of the metal and the stones, shine, outline, size and position of the armlets and which way their stones face, ring size,
+chain length, swing and gravity, the key.
 
 ## Good to know
-- TODO: known limits.
+- Whether it is worn is kept in the config, for all saves. Nothing is written to the save: it loads without the mod.
+- The menu's small preview figures do not show it.
+- The chains lie on her body, not on clothes, furniture or other people.
 
-Single-player / offline only. Code: MIT licence (`LICENSE.txt`).
+Single-player / offline only. Code and models: MIT licence (`LICENSE.txt`); the models are made in code for this mod.
 
 ## Building from source
 - .NET SDK 8, and a copy of the game with BepInEx 6 IL2CPP started once: copy `Directory.Build.local.props.example` to
