@@ -12,9 +12,10 @@ namespace PaimonPiercings
     /// <summary>
     /// The nipple jewellery of Paimon (the djinn of Magi): a gold ring through each nipple and a gold chain from it to a gold
     /// armlet with a ruby. Only a visual: nothing is held, blocked or saved
-    /// (a taut chain draws her breast, as it is drawn). The models are made in code (Logic/Jewels.cs).
+    /// (with BreastPhysics a taut chain draws her breast). The models are made in code (Logic/Jewels.cs).
     /// </summary>
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+    [BepInDependency(BreastLink.Guid, BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class Plugin : BasePlugin
     {
         public const string PluginGuid = "FlanderDev.SFM.PaimonPiercings";
@@ -26,7 +27,7 @@ namespace PaimonPiercings
         public static ConfigEntry<bool> Worn;
         public static ConfigEntry<KeyCode> ToggleKey;
         public static ConfigEntry<string> Gold, Ruby;
-        public static ConfigEntry<float> Shine, Outline, ArmletSize, ArmletPosition, CrestAngle, RingSize, DepthCm, ChainLength, Damping, Gravity, MaxStretchCm, MaxAngle, Elongation, MaxElongation;
+        public static ConfigEntry<float> Shine, Outline, ArmletSize, ArmletPosition, CrestAngle, RingSize, DepthCm, ChainLength, Damping, Gravity;
         public static ConfigEntry<int> DebugDisable;
 
         public override void Load()
@@ -51,21 +52,13 @@ namespace PaimonPiercings
                 "How far behind the nipple's tip the rings go through it (cm, scales with the nipple; applies live).", new AcceptableValueRange<float>(0f, 2f)));
             ChainLength = Config.Bind("Chains", "Length", 0.59f, new ConfigDescription(
                 "Length of the chains as a share of the longest way they could need (nipple to collar bone to shoulder to armlet; applies live). It does not " +
-                "change with her pose: raised arms pull on her breasts.", new AcceptableValueRange<float>(0.35f, 1.2f)));
+                "change with her pose: with BreastPhysics raised arms pull on her breasts.", new AcceptableValueRange<float>(0.35f, 1.2f)));
             Damping = Config.Bind("Chains", "Damping", 1.5f, new ConfigDescription(
                 "How quickly a swing dies down (share of the speed lost per second; applies live).", new AcceptableValueRange<float>(0f, 20f)));
             Gravity = Config.Bind("Chains", "Gravity", 1f, new ConfigDescription("Gravity on the chains relative to the real one (applies live).", new AcceptableValueRange<float>(0f, 3f)));
-            MaxStretchCm = Config.Bind("Breasts", "MaxStretchCm", 15f, new ConfigDescription(
-                "How far a taut chain draws a nipple out at most (cm at height 1, scaled with her height; 0 = breasts are not pulled; applies live). " +
-                "Beyond that the beads are drawn apart.", new AcceptableValueRange<float>(0f, 25f)));
-            MaxAngle = Config.Bind("Breasts", "MaxAngle", 80f, new ConfigDescription("How far a breast turns towards its chain at most (degrees).", new AcceptableValueRange<float>(0f, 80f)));
-            Elongation = Config.Bind("Breasts", "Elongation", 1.5f, new ConfigDescription(
-                "How much a taut chain that pulls outwards lengthens the breast (1 = as far as it pulls, 0 = the breast is only turned).",
-                new AcceptableValueRange<float>(0f, 4f)));
-            MaxElongation = Config.Bind("Breasts", "MaxElongation", 0.5f, new ConfigDescription(
-                "How far a breast is stretched at most (0.5 = to 1.5 times its length).", new AcceptableValueRange<float>(0f, 1.5f)));
             DebugDisable = Config.Bind("Debug", "Disable", 0, "Bit mask for tests (live): 1 = no collisions, 2 = round armlets, 4 = no chains, 8 = ignore clothes, 16 = breasts not pulled.");
 
+            BreastLink.Connect();
             Models.Start();
             try { CostumeItem.Apply(new Harmony(PluginGuid)); }
             catch (Exception e) { Logger.LogError("costume menu hooks failed, the jewellery is put on with the key or the config only: " + e); }

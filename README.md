@@ -2,11 +2,12 @@
 
 The nipple jewellery of **Paimon**, the djinn of *Magi: The Labyrinth of Magic*, for **Secret Flasher Manaka**: a gold ring through
 each nipple, closed by a bead, and a gold chain of oval beads from it to a gold armlet with a ruby on the upper arm. Only a visual:
-it holds nothing, blocks nothing and makes no sound (a taut chain draws the breast). A fan-made mod, not connected with the series' makers.
+it holds nothing, blocks nothing and makes no sound (with BreastPhysics a taut chain draws the breast). A fan-made mod, not connected with the series' makers.
 
 ## Requirements
 - Secret Flasher Manaka (tested with v1.1.3)
 - BepInEx 6 for IL2CPP (tested with build 738)
+- **BreastPhysics** (optional): without it taut chains do not pull on her breasts
 
 ## Install
 Extract the zip into the game folder (the folder with `SecretFlasherManaka.exe`). You get `BepInEx/plugins/PaimonPiercings/`.
@@ -14,14 +15,14 @@ Extract the zip into the game folder (the folder with `SecretFlasherManaka.exe`)
 ## How to use
 - Inventory > Costume > General (Upper Body) > **Paimon's Nipple Chains** (always owned), or press **F7**.
 - The armlets shape themselves to her arms and the rings follow her nipple size. The chains swing with her, lie on
-  her body and keep their length: raising her arms too far pulls on her breasts, as with NippleTether.
+  her body and keep their length: raising her arms too far pulls on her breasts (with BreastPhysics).
 - Over a tight top the rings sit on the cloth. Under a coat the armlets are hidden, under a closed coat everything is.
 - It can be worn together with NipplePiercings (they do not know of each other: both would sit on the nipple).
 
 ## Settings
 `BepInEx/config/FlanderDev.SFM.PaimonPiercings.cfg` (created on the first start); all apply live:
 colours of the metal and the stones, shine, outline, size and position of the armlets and which way their stones face, ring size,
-chain length, swing and gravity, how far breasts are pulled (`MaxStretchCm` 0 = not), the key.
+chain length, swing and gravity, the key. How breasts give is in BreastPhysics' settings.
 
 ## Good to know
 - Whether it is worn is kept in the config, for all saves. Nothing is written to the save: it loads without the mod.

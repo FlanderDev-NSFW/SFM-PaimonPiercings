@@ -22,7 +22,7 @@ Her collar, ear, navel and leg jewellery is not part of this mod.
 | Drawn lines | `Logic/Relief.cs`: the flat armlet as a height map + engraving -> texture dark in grooves; matcaps for gold and ruby; made on a worker thread (`Models`) |
 | Arm shape | `Logic/ArmFit.cs`: second order radius curve at two heights that clears every skin point; mesh bent to it |
 | Chain | `Logic/BeadChain.cs`: Verlet; all lengths solved at once (tridiagonal), link by link when that has not converged; friction; fixed length; how much it needs (`Tighten`) |
-| Breasts | `Logic/BreastPull.cs`, `JewelController.TurnBreast`: the root bone stretched and turned in LateUpdate, put back in Update |
+| Breasts | `BreastLink.cs`: BreastPhysics' API by reflection (optional) |
 | Ring | `Logic/RingHang.cs`: swings about the piercing only; limits from a cut through her breast |
 | Body | `Skin.cs` (bake, sort into parts by moving bones apart), `BodyMeter.cs` (tips, sleeves, clothes, shapes), `Logic/BodyShapes.cs`, `Collider.cs` |
 | Drawing | `JewelRig.cs`: pieces, one mesh per chain written in place every frame, toon materials |
@@ -83,6 +83,14 @@ armlets, 4 = no chains, 8 = ignore clothes. Look at the models without the game:
   `Debug.Disable 16`: 20 cm missing, beads drawn apart. Cuffed behind her: just reaches (30.6 cm), not pulled. Walking / running: moments of it when she
   swings her bent arms, 0 at rest; 1 bead in an arm in 1 of 572 running frames. F7 while pulled: bone back to exactly 0 degrees, scale 1.
   Cost 1.8 ms standing, 2.9 arms up.
+
+### Pull through BreastPhysics (2026-11-24, user: breasts jumpy, never at rest in the Armpit Squat) - replaces the pull above
+- The pull above fed back with the game's breast physics: 4 - 8 mm a frame, 4 - 7 cm range, on both sides. "Still" above was one side every 15th frame.
+- Now only a limit is handed over every frame: the first place the tightened chain bends (`HeldBy`) and the chain up to there (`HeldLength`); see
+  mods/BreastPhysics. Squat 0.09 mm a frame. A chain wound far round her arm does not pull by that and is laid in front after 0.15 s.
+- Without BreastPhysics: log line, no pull, beads drawn apart (checked: 16 cm missing in the squat).
+- The nipple's tip is searched on the breast's own skin: a finger at the nipple counted as its tip, the ring hung off it in Nipple Play.
+- Nipple size from the bone above the breast's (a drawn out breast scales the piercing point).
 
 ## Tried and dropped
 - Copying the handcuff material as NipplePiercings does: its shading steps are 0 and it adds a realistic matcap at 1.5 - gold glowed flat

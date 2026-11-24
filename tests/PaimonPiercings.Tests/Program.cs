@@ -184,17 +184,8 @@ namespace PaimonPiercings.Tests
             Check(!past.Behind(sh, el, wr, Vector3.UnitX, Vector3.UnitZ, 0.12f), "behind an arm: not in front of it");
             Vector3 fwdShift = new Vector3(0, 0, 0.1f);
             Check(past.Behind(sh + fwdShift, el + fwdShift, wr + fwdShift, Vector3.UnitX, Vector3.UnitZ, 0.12f), "behind an arm: behind it");
-            // ... and draws a breast out by it, steadily.
-            var held = new BreastPull();
-            float shake = 0f;
-            for (int i = 0; i < 600; i++)
-            {
-                shorter.Update(1f / 60f, a + held.Offset, b);
-                Vector3 was = held.Offset;
-                held.Update(1f / 60f, shorter.Missing, shorter.Slack, shorter.PullDirection);
-                if (i > 400) shake = Math.Max(shake, Vector3.Distance(was, held.Offset));
-            }
-            Check(held.Offset.Length() > 0.002f && held.Offset.Length() < 0.05f && shake < 0.0005f, "arm between the ends: the breast is drawn " + (held.Offset.Length() * 100).ToString("0.0", CultureInfo.InvariantCulture) + " cm, shaking " + (shake * 1000).ToString("0.00", CultureInfo.InvariantCulture) + " mm a frame");
+            Check(shorter.HeldLength < Vector3.Distance(shorter.HeldBy, a) - 0.002f && Vector3.Distance(shorter.HeldBy, new Vector3(0.06f, shorter.HeldBy.Y, 0f)) < 0.05f,
+                  "arm between the ends: held at the arm, " + ((Vector3.Distance(shorter.HeldBy, a) - shorter.HeldLength) * 100).ToString("0.0", CultureInfo.InvariantCulture) + " cm short of it");
             // Inside a closed skin.
             var cube = new[] { new Vector3(0, 0, 0), new Vector3(0.1f, 0, 0), new Vector3(0, 0.1f, 0), new Vector3(0, 0, 0.1f) };
             int[] faces = { 0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3 };
@@ -211,32 +202,9 @@ namespace PaimonPiercings.Tests
             var taut = new BeadChain(40, 0.0095f, 0.0025f);
             for (int i = 0; i < 100; i++) taut.Update(1f / 60f, a, b);
             Check(taut.Missing == 0f && Math.Abs(taut.Slack - (0.38f - Vector3.Distance(a, b))) < 3e-3f, "pull: a hanging chain pulls at nothing");
-            var pull = new BreastPull();
-            float lastMove = 0f;
-            for (int i = 0; i < 300; i++)
-            {
-                taut.Update(1f / 60f, a + pull.Offset, Vector3.Lerp(b, a + new Vector3(0.46f, 0, 0), Math.Min(1f, i / 60f)));
-                Vector3 was = pull.Offset;
-                pull.Update(1f / 60f, taut.Missing, taut.Slack, taut.PullDirection);
-                lastMove = Vector3.Distance(was, pull.Offset);
-            }
-            Check(pull.Offset.X > 0.070f && pull.Offset.X < 0.088f && taut.Missing < 0.006f && lastMove < 1e-4f,
-                  "pull: the breast gives what is missing (" + (pull.Offset.X * 100).ToString("0.0", CultureInfo.InvariantCulture) + " of 8 cm, " + (taut.Missing * 1000).ToString("0.0", CultureInfo.InvariantCulture) + " mm left) and holds still (" + (lastMove * 1000).ToString("0.00", CultureInfo.InvariantCulture) + " mm)");
-            for (int i = 0; i < 200; i++)
-            {
-                taut.Update(1f / 60f, a + pull.Offset, Vector3.Lerp(a + new Vector3(0.46f, 0, 0), b, Math.Min(1f, i / 60f)));
-                pull.Update(1f / 60f, taut.Missing, taut.Slack, taut.PullDirection);
-            }
-            Check(pull.Offset == Vector3.Zero && taut.Missing == 0f, "pull: springs back");
-            Check(BreastPull.Elongation(new Vector3(0, 0, 0.2f), new Vector3(0, 0, 0.05f), 1f, 0.5f) > 1.249f && BreastPull.Elongation(new Vector3(0, 0, 0.2f), new Vector3(0.1f, 0, -0.1f), 1.5f, 0.5f) == 1f
-                  && BreastPull.Elongation(new Vector3(0, 0, 0.2f), new Vector3(0, 0, 0.5f), 1f, 0.5f) == 1.5f, "pull: lengthened only outwards");
-            pull.MaxStretch = 0.05f;
-            for (int i = 0; i < 300; i++)
-            {
-                taut.Update(1f / 60f, a + pull.Offset, a + new Vector3(0.5f, 0, 0));
-                pull.Update(1f / 60f, taut.Missing, taut.Slack, taut.PullDirection);
-            }
-            Check(Math.Abs(pull.Offset.Length() - 0.05f) < 1e-4f && taut.Beads == 40 && taut.Stretch > 1.1f, "pull: no further than allowed, then the beads are drawn apart");
+            Check(Vector3.Distance(taut.HeldBy, b) < 1e-4f && Math.Abs(taut.HeldLength - 0.38f) < 2e-3f, "pull: held by its other end, by its whole length");
+            for (int i = 0; i < 200; i++) taut.Update(1f / 60f, a, Vector3.Lerp(b, a + new Vector3(0.46f, 0, 0), Math.Min(1f, i / 60f)));
+            Check(Math.Abs(taut.Missing - 0.08f) < 2e-3f && taut.Stretch > 1.15f && Vector3.Distance(taut.HeldBy, a + new Vector3(0.46f, 0, 0)) < 1e-3f, "pull: 8 cm missing, the beads drawn apart");
             Check(Collider.Floor(new Vector3(0, 1, 0)).Depth(new Vector3(5, 0.9f, 0), 0.01f, out Vector3 n3) > 0.1f && n3.Y == 1f, "floor");
             // Shaken and dropped frames: stays finite and whole.
             for (int i = 0; i < 600; i++)

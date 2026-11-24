@@ -37,6 +37,20 @@ namespace PaimonPiercings
         /// <summary>The triangles of a part (empty until sorted).</summary>
         public int[] Of(Part p) => _byPart == null ? Array.Empty<int>() : _byPart[(int)p];
 
+        private readonly Dictionary<Part, int[]> _vertices = new Dictionary<Part, int[]>();
+
+        /// <summary>The vertices of a part.</summary>
+        public int[] VerticesOf(Part p)
+        {
+            if (_byPart == null) return Array.Empty<int>();
+            if (!_vertices.TryGetValue(p, out var v))
+            {
+                v = new List<int>(new HashSet<int>(_byPart[(int)p])).ToArray();
+                _vertices[p] = v;
+            }
+            return v;
+        }
+
         /// <summary>The sleeve on an arm: all triangles with a corner that belongs to it.</summary>
         public int[] SleeveOf(bool left) => _sleeves == null ? Array.Empty<int>() : _sleeves[left ? 0 : 1];
 
@@ -45,7 +59,7 @@ namespace PaimonPiercings
             if (!Drawn) return false;
             int before = World.Length;
             World = Read();
-            if (World.Length != before) { Triangles = null; _byPart = null; _sleeves = null; }
+            if (World.Length != before) { Triangles = null; _byPart = null; _sleeves = null; _vertices.Clear(); }
             Triangles ??= _bake.triangles;
             return World.Length > 0;
         }

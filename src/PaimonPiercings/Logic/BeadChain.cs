@@ -58,8 +58,10 @@ namespace PaimonPiercings.Logic
         public float Needed { get; private set; }
         public float Missing => Math.Max(0f, Needed - Length);
         public float Slack => Math.Max(0f, Length - Needed);
-        /// <summary>The way it leaves its first end when pulled tight.</summary>
-        public Vector3 PullDirection => _tight[1] - _tight[0];
+        /// <summary>Pulled tight: the first place it bends round her from its first end (its second end, if it does not), and how much chain there
+        /// is up to there if it is all there is. The first end cannot be further from that place than that.</summary>
+        public Vector3 HeldBy { get; private set; }
+        public float HeldLength { get; private set; }
         /// <summary>How far its beads are drawn apart (1 = not).</summary>
         public float Stretch { get; private set; } = 1f;
         /// <summary>Beads touching something in the last step, beads put back on their side of a limb since the start, and how often
@@ -445,6 +447,14 @@ namespace PaimonPiercings.Logic
             float length = 0f;
             for (int k = 0; k < TightPoints; k++) length += Vector3.Distance(_tight[k], _tight[k + 1]);
             Needed = length;
+            // The first stretch that is straight.
+            Vector3 way = _tight[1] - _tight[0];
+            int bend = 1;
+            while (bend < TightPoints && Vector3.Dot(Vector3.Normalize(_tight[bend + 1] - _tight[bend]), Vector3.Normalize(way)) > 0.985f) bend++;
+            float straight = 0f;
+            for (int k = 0; k < bend; k++) straight += Vector3.Distance(_tight[k], _tight[k + 1]);
+            HeldBy = _tight[bend];
+            HeldLength = Length - (length - straight);
         }
 
         /// <summary>Whether the chain passes an arm (shoulder, elbow, wrist) on its back: somewhere it goes from the arm's outer side to its

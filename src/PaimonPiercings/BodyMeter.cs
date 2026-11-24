@@ -102,10 +102,14 @@ namespace PaimonPiercings
             return false;
         }
 
-        /// <summary>The nipple's tip near a piercing point; false without one.</summary>
-        public bool Tip(NVector3 point, NVector3 forward, float pointScale, out NVector3 tip, out int vertex)
+        /// <summary>The nipple's tip near a piercing point, of that breast's own skin (a finger at the nipple is not its tip); false without one.</summary>
+        public bool Tip(bool left, NVector3 point, NVector3 forward, float pointScale, out NVector3 tip, out int vertex)
         {
-            vertex = NippleApex.Find(_body.World, point, forward, NippleApex.Radius(pointScale));
+            int[] own = _body.VerticesOf(left ? Part.LeftBreast : Part.RightBreast);
+            var skin = new NVector3[own.Length];
+            for (int i = 0; i < own.Length; i++) skin[i] = _body.World[own[i]];
+            vertex = NippleApex.Find(skin, point, forward, NippleApex.Radius(pointScale));
+            if (vertex >= 0) vertex = own[vertex];
             tip = vertex < 0 ? point : _body.World[vertex];
             return vertex >= 0;
         }
