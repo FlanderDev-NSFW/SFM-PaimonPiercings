@@ -45,6 +45,8 @@ namespace PaimonPiercings
             public BeadMesh Beads;
             public BeadChain Chain;
             public float ChainLength, ChainScale;
+            public float BehindSince = -1f;         // the chain hangs behind the arm since
+            public int Returned;                    // how often it was brought back to the front
             public ArmFit Fit;
             public float Sleeve;                    // radius of a loose sleeve over the armlet (m), 0 = none
             public int Fits;
@@ -69,7 +71,7 @@ namespace PaimonPiercings
         private int _placedFrame = -1;
         private readonly HashSet<string> _failed = new HashSet<string>();
         private bool _itemAdded;
-        private double _ms;
+        private double _ms, _chainMs;
 
         public JewelController(IntPtr pointer) : base(pointer) { }
 
@@ -178,8 +180,9 @@ namespace PaimonPiercings
                 var sb = Time.frameCount % 15 == 0 ? new StringBuilder() : null;
                 foreach (var s in _sides) Place(s, sb);
                 _ms += (watch.Elapsed.TotalMilliseconds - _ms) * 0.05;
+                TestClipping();
                 if (sb == null) return;
-                PerFrame = _ms.ToString("0.00", CultureInfo.InvariantCulture) + " ms per frame, clothes " + _meter.Clothes + ", exposed " + _exposed;
+                PerFrame = _ms.ToString("0.00", CultureInfo.InvariantCulture) + " ms per frame (chains " + _chainMs.ToString("0.00", CultureInfo.InvariantCulture) + "), clothes " + _meter.Clothes + ", exposed " + _exposed;
                 Status = sb.ToString();
             }
             catch (Exception e) { Fail("placing the jewellery", e); }
@@ -272,7 +275,7 @@ namespace PaimonPiercings
             if (!_meter.HasBody || !_meter.Bake()) return;
             double baked = watch.Elapsed.TotalMilliseconds;
             foreach (var s in _sides) MeasureNipple(s);
-            if (Time.time - _wornSince < 4f || Time.time >= _nextShapes) { _nextShapes = Time.time + 10f; _meter.MeasureShapes(); }
+            if (Time.time - _wornSince < 4f || Time.time >= _nextShapes) { _nextShapes = Time.time + 10f; _meter.MeasureShapes(Time.time - _wornSince < 4f); }
             foreach (var s in _sides) MeasureArm(s, key);
             Timing = "bake " + baked.ToString("0.0", CultureInfo.InvariantCulture) + " ms, all " + watch.Elapsed.TotalMilliseconds.ToString("0.0", CultureInfo.InvariantCulture) +
                      " ms; " + _meter.Shapes;
@@ -405,8 +408,8 @@ namespace PaimonPiercings
             if (s.Chain == null || Math.Abs(scale / s.ChainScale - 1f) > 0.05f || Math.Abs(length / s.ChainLength - 1f) > 0.12f)
             {
                 int n = Math.Clamp((int)Math.Round(length / Math.Max(pitch, 1e-4f)), 6, 120);
-                // In reserve: enough for every pose (the whole way over the shoulder).
-                int reserve = Math.Clamp((int)Math.Ceiling(length / Plugin.ChainLength.Value * 1.02f / Math.Max(pitch, 1e-4f)) - n, 0, 120);
+                // In reserve: enough for every pose (the whole way over the shoulder) and round her arm.
+                int reserve = Math.Clamp((int)Math.Ceiling(length / Plugin.ChainLength.Value * 1.25f / Math.Max(pitch, 1e-4f)) - n, 0, 120);
                 s.Chain = new BeadChain(n, reserve, pitch, Jewels.BeadRadius * scale);
                 s.ChainLength = length;
                 s.ChainScale = scale;
@@ -416,11 +419,13 @@ namespace PaimonPiercings
             }
             s.Chain.Damping = Plugin.Damping.Value;
             s.Chain.Gravity = new NVector3(0f, -9.81f * Plugin.Gravity.Value, 0f);
-            NVector3 outwards = Glue.N(s.Left ? -_anim.transform.right : _anim.transform.right);
-            s.Chain.Lay = Glue.N(_anim.transform.forward) * 0.9f + outwards * 0.3f;
+            LayWay(s, hook, clasp);
+            if (StaysBehind(s)) { s.Chain.Reset(); s.Returned++; }
             s.Chain.Colliders.Clear();
             s.Chain.Colliders.AddRange(_colliders);
+            long before = Stopwatch.GetTimestamp();
             s.Chain.Update(Time.deltaTime, hook, clasp);
+            _chainMs += ((Stopwatch.GetTimestamp() - before) * 2000.0 / Stopwatch.Frequency - _chainMs) * 0.05;
             // Under a loose sleeve: not the beads at the armlet's end that are in the sleeve (they would show through its folds).
             int shownBeads = s.Chain.Beads;
             if (s.Sleeve > 0f)
@@ -431,6 +436,64 @@ namespace PaimonPiercings
             }
             s.Beads.Place(s.Chain, shownBeads);
             return true;
+        }
+
+        /// <summary>When she bends her arms (running) they can come over the chain; it then hangs round the back of the arm. With the arm
+        /// down again for a moment it is laid in front anew.</summary>
+        [HideFromIl2Cpp]
+        private bool StaysBehind(Side s)
+        {
+            Transform hand = _anim.GetBoneTransform(s.Left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
+            if (hand == null) return false;
+            NVector3 shoulder = Glue.N(s.Shoulder.position), elbow = Glue.N(s.Elbow.position), wrist = Glue.N(hand.position);
+            NVector3 outwards = Glue.N(s.Left ? -_anim.transform.right : _anim.transform.right), front = Glue.N(_anim.transform.forward);
+            bool down = NVector3.Dot(NVector3.Normalize(elbow - shoulder), -NVector3.UnitY) > 0.6f && NVector3.Dot(NVector3.Normalize(wrist - elbow), -NVector3.UnitY) > 0.5f;
+            if (!down || !s.Chain.Behind(shoulder, elbow, wrist, outwards, front, 0.12f)) { s.BehindSince = -1f; return false; }
+            if (s.BehindSince < 0f) s.BehindSince = Time.time;
+            if (Time.time - s.BehindSince < 0.4f) return false;
+            s.BehindSince = -1f;
+            return true;
+        }
+
+        /// <summary>The way the chain is laid along when it is put on (or was stuck): out in front of everything, across, and to the clasp
+        /// from outside - so it starts on the right side of her arm.</summary>
+        [HideFromIl2Cpp]
+        private void LayWay(Side s, NVector3 hook, NVector3 clasp)
+        {
+            NVector3 front = Glue.N(_anim.transform.forward), crest = NVector3.Transform(NVector3.UnitZ, s.Rotation);
+            float far = 0.1f;
+            foreach (var c in _colliders)
+                if (c.Shape == Collider.ShapeKind.Capsule) far = Math.Max(far, Math.Min(0.6f, NVector3.Dot(c.Foremost(front) - hook, front) + 0.04f));
+            NVector3 out_ = clasp + crest * 0.1f;
+            s.Chain.Way.Clear();
+            s.Chain.Way.Add(hook + front * far);
+            s.Chain.Way.Add(out_ + front * Math.Max(0f, far - NVector3.Dot(out_ - hook, front)));
+            s.Chain.Way.Add(out_);
+        }
+
+        /// <summary>Diagnostics (bridge: <c>game set PaimonPiercings.JewelController::ClipTest true</c>): every frame, the beads inside her arms'
+        /// drawn skin (baked, independent of the collision shapes); the worst since it was switched on.</summary>
+        public static bool ClipTest;
+        public static string Clip = "";
+        private int _clipFrames, _clipBad, _clipWorst;
+        private float _clipDepth;
+        private string _clipWhere = "";
+
+        [HideFromIl2Cpp]
+        private void TestClipping()
+        {
+            if (!ClipTest) { _clipFrames = _clipBad = _clipWorst = 0; _clipDepth = 0f; _clipWhere = ""; return; }
+            _clipFrames++;
+            var points = new List<NVector3>();
+            foreach (var s in _sides)
+                if (s.Chain != null)
+                    for (int k = 2; k < s.Chain.Count - 2; k++) points.Add(s.Chain.Joint(k));
+            var (count, deepest, where) = _meter.InsideArms(points);
+            if (count > 0) _clipBad++;
+            _clipWorst = Math.Max(_clipWorst, count);
+            if (deepest > _clipDepth) { _clipDepth = deepest; _clipWhere = where; }
+            Clip = _clipFrames + " frames, beads in her arms in " + _clipBad + " of them, most " + _clipWorst + ", deepest " + Cm(_clipDepth) + " cm " + _clipWhere + "; now " + count + " / " + Cm(deepest) +
+                   " cm; last " + _sides[1].Chain?.LastPutBack + ", ends in " + _sides[1].Chain?.EndDepths() + ", put back " + _sides[0].Chain?.PutBack + " / " + _sides[1].Chain?.PutBack + ", pull " + _sides[0].Chain?.Pull.ToString("0.000") + " / " + _sides[1].Chain?.Pull.ToString("0.000") + ", steps " + _sides[0].Chain?.Steps + " / " + _sides[1].Chain?.Steps + " moving " + _sides[0].Chain?.Moving + " fast " + _sides[0].Chain?.Fast.ToString("0.0") + " / " + _sides[1].Chain?.Fast.ToString("0.0") + ", to the front " + _sides[0].Returned + " / " + _sides[1].Returned + ", laid anew " + _sides[0].Chain?.Relaid + " / " + _sides[1].Chain?.Relaid + ", " + _colliders.Count + " shapes, " + PerFrame;
         }
 
         [HideFromIl2Cpp]

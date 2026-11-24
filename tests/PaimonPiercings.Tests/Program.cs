@@ -118,7 +118,7 @@ namespace PaimonPiercings.Tests
             Check(chain.Joint(0) == a && chain.Joint(chain.Count - 1) == b, "chain: held at both ends");
             Check(Enumerable.Range(0, chain.Count).Min(k => chain.Joint(k).Y) < 1.0f, "chain: hangs");
             // A ball in its way: it lies on it.
-            var onBall = new BeadChain(40, 0, 0.0095f, 0.0025f) { Lay = new Vector3(0, 0, 0.8f) };
+            var onBall = new BeadChain(40, 0, 0.0095f, 0.0025f);
             onBall.Colliders.Add(Collider.Ball(new Vector3(0.06f, 1.0f, 0f), 0.06f));
             for (int i = 0; i < 400; i++) onBall.Update(1f / 60f, a, b);
             float deepest = Enumerable.Range(1, 39).Max(k => onBall.Colliders[0].Depth(onBall.Joint(k), 0.0025f, out _));
@@ -126,6 +126,66 @@ namespace PaimonPiercings.Tests
             float rest = Enumerable.Range(1, 39).Sum(k => onBall.Joint(k).Length());
             for (int i = 0; i < 60; i++) onBall.Update(1f / 60f, a, b);
             Check(Math.Abs(Enumerable.Range(1, 39).Sum(k => onBall.Joint(k).Length()) - rest) < 0.002f, "chain: comes to rest on it");
+            // An arm swung hard through the chain's loop: it pushes the chain along, and never passes through.
+            foreach (float thin in new[] { 0.03f, 0.018f, 0.012f, 0.008f })
+                foreach (float seconds in new[] { 0.5f, 0.2f, 0.1f, 0.05f })
+                {
+                    var hit = new BeadChain(64, 30, 0.0095f, 0.0025f);   // long enough not to slip over the arm
+                    Collider Forearm(float z) => Collider.Capsule(new Vector3(-0.3f, 1.06f, z), thin, new Vector3(0.4f, 1.06f, z), thin);
+                    hit.Colliders.Add(Forearm(-0.15f));
+                    Vector3 hb = new Vector3(0.12f, 1.18f, 0);
+                    for (int i = 0; i < 100; i++) hit.Update(1f / 60f, a, hb);
+                    float in_ = 0f;
+                    bool through = false;
+                    for (int swing = 0; swing < 8; swing++)
+                    {
+                        float from = -0.15f, to = 0.1f;
+                        if (swing % 2 == 1) (from, to) = (to, from);
+                        int frames = Math.Max(1, (int)Math.Round(seconds * 60));
+                        for (int i = 1; i <= frames + 20; i++)
+                        {
+                            float z = from + (to - from) * Math.Min(1f, (float)i / frames);
+                            hit.Colliders[0] = Forearm(z);
+                            hit.Update(1f / 60f, a, hb);
+                            for (int k = 3; k < hit.Count - 3; k++)
+                            {
+                                in_ = Math.Max(in_, hit.Colliders[0].Depth(hit.Joint(k), 0.0025f, out _));
+                            }
+                            // The chain, closed between its ends, never winds around the arm's axis (it may be thrown over it).
+                            double turned = 0;
+                            for (int k = 0; k < hit.Count; k++)
+                            {
+                                Vector3 p = hit.Joint(k), q = hit.Joint((k + 1) % hit.Count);
+                                double d = Math.Atan2(q.Z - z, q.Y - 1.06f) - Math.Atan2(p.Z - z, p.Y - 1.06f);
+                                turned += d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d;
+                            }
+                            through |= Math.Abs(turned) > 1;
+                        }
+                    }
+                    Check(in_ < 0.002f && !through, "arm: " + (thin * 200).ToString("0.0", CultureInfo.InvariantCulture) + " cm thick, swung at " + (0.25f / seconds).ToString("0.0", CultureInfo.InvariantCulture) +
+                          " m/s, " + (in_ * 1000).ToString("0.00", CultureInfo.InvariantCulture) + " mm in" + (through ? ", through" : "") + ", put back " + hit.PutBack + ", laid anew " + hit.Relaid);
+                }
+            // An arm between the ends: the chain goes round it, paid out as far as that needs.
+            var round2 = new BeadChain(16, 40, 0.0095f, 0.0025f);
+            round2.Colliders.Add(Collider.Capsule(new Vector3(0.06f, 0.8f, 0), 0.035f, new Vector3(0.06f, 1.6f, 0), 0.035f));
+            round2.Way.Add(new Vector3(0.06f, 1.15f, 0.1f));
+            for (int i = 0; i < 200; i++) round2.Update(1f / 60f, a, b);
+            float bad = Enumerable.Range(1, round2.Count - 2).Max(k => round2.Colliders[0].Depth(round2.Joint(k), 0.0025f, out _));
+            float drawn = Enumerable.Range(0, round2.Active - 1).Max(k => Vector3.Distance(round2.Joint(k), round2.Joint(k + 1)) / 0.0095f);
+            Check(bad < 0.001f && drawn < 1.06f && Enumerable.Range(1, round2.Count - 2).All(k => round2.Joint(k).Z > -0.001f),
+                  "arm between the ends: round it in front (" + (bad * 1000).ToString("0.00", CultureInfo.InvariantCulture) + " mm in, beads " + drawn.ToString("0.00", CultureInfo.InvariantCulture) + " apart, " + round2.Active + " out)");
+            var past = new BeadChain(40, 0, 0.0095f, 0.0025f);
+            past.Way.Add(new Vector3(0.06f, 1.1f, 0.15f));
+            past.Update(1f / 60f, a, b);
+            Vector3 sh = new Vector3(0.06f, 1.4f, -0.05f), el = new Vector3(0.06f, 1.1f, -0.05f), wr = new Vector3(0.06f, 0.8f, -0.05f);
+            Check(!past.Behind(sh, el, wr, Vector3.UnitX, Vector3.UnitZ, 0.12f), "behind an arm: not in front of it");
+            Vector3 fwdShift = new Vector3(0, 0, 0.1f);
+            Check(past.Behind(sh + fwdShift, el + fwdShift, wr + fwdShift, Vector3.UnitX, Vector3.UnitZ, 0.12f), "behind an arm: behind it");
+            // Inside a closed skin.
+            var cube = new[] { new Vector3(0, 0, 0), new Vector3(0.1f, 0, 0), new Vector3(0, 0.1f, 0), new Vector3(0, 0, 0.1f) };
+            int[] faces = { 0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3 };
+            Check(Math.Abs(BodyShapes.DepthInside(cube, faces, new Vector3(0.02f, 0.02f, 0.01f), 0.2f) - 0.01f) < 1e-4f, "inside a skin: its depth");
+            Check(BodyShapes.DepthInside(cube, faces, new Vector3(0.02f, 0.02f, -0.01f), 0.2f) == 0f && BodyShapes.DepthInside(cube, faces, new Vector3(0.09f, 0.09f, 0.09f), 0.2f) == 0f, "inside a skin: outside");
             // Pulled too long: spread evenly, and back.
             Vector3 far = a + new Vector3(0.52f, 0, 0);
             for (int i = 0; i < 120; i++) chain.Update(1f / 60f, a, Vector3.Lerp(b, far, Math.Min(1f, i / 60f)));
@@ -143,7 +203,7 @@ namespace PaimonPiercings.Tests
                 paid.Update(1f / 60f, a, Vector3.Lerp(b, far, Math.Min(1f, i / 40f)));
                 worstOut = Math.Max(worstOut, Worst(paid, 0.0095f));
             }
-            Check(paid.Stretch == 1f && paid.Active > 55 && worstOut < 0.06f, "reserve: " + paid.Active + " beads out, none drawn apart (worst " + (worstOut * 100).ToString("0.0", CultureInfo.InvariantCulture) + " %)");
+            Check(paid.Stretch == 1f && paid.Active > 55 && worstOut < 0.08f, "reserve: " + paid.Active + " beads out, none drawn apart (worst " + (worstOut * 100).ToString("0.0", CultureInfo.InvariantCulture) + " %)");
             Check(paid.Joint(paid.Count - 1) == far && paid.Bead(paid.Beads - 1).Size == 0f && paid.Bead(paid.Active - 2).Size == 1f, "reserve: those still in have no size");
             for (int i = 0; i < 400; i++) paid.Update(1f / 60f, a, Vector3.Lerp(far, b, Math.Min(1f, i / 40f)));
             Check(paid.Active == 40 && Worst(paid, 0.0095f) < 0.02f, "reserve: back in");

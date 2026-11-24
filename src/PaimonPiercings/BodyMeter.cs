@@ -36,7 +36,7 @@ namespace PaimonPiercings
         private Transform _leftBreast, _rightBreast;
         private Skin _body;
         private readonly List<Skin> _clothes = new List<Skin>();
-        private readonly List<Round> _limbs = new List<Round>();   // pairs: a capsule's ends
+        private readonly List<List<Round>> _limbs = new List<List<Round>>();   // rows of balls, joined by capsules
         private readonly List<Round> _breasts = new List<Round>();
         private readonly List<Oval> _torso = new List<Oval>();
         public string Shapes = "not measured";
@@ -197,24 +197,54 @@ namespace PaimonPiercings
         // --- the shapes the chains lie on --------------------------------------------------------------------------------------
 
         /// <summary>Measure the shapes from the last bake.</summary>
-        public void MeasureShapes()
+        /// <param name="anew">Her body has changed: take them whatever they are. Else a measurement with other parts than before (a cut that
+        /// failed in this pose) is dropped, the chains need the same shapes in the same order.</param>
+        public void MeasureShapes(bool anew)
         {
             if (_body == null || !_body.Sorted) return;
+            var limbs = new List<List<Round>>(_limbs);
+            var breasts = new List<Round>(_breasts);
+            var torso = new List<Oval>(_torso);
+            Measure();
+            if (anew || limbs.Count == 0 || (Count(limbs) == Count(_limbs) && breasts.Count == _breasts.Count && torso.Count == _torso.Count)) return;
             _limbs.Clear();
+            _limbs.AddRange(limbs);
+            _breasts.Clear();
+            _breasts.AddRange(breasts);
+            _torso.Clear();
+            _torso.AddRange(torso);
+        }
+
+        private static int Count(List<List<Round>> limbs)
+        {
+            int n = 0;
+            foreach (var l in limbs) n += l.Count - 1;
+            return n;
+        }
+
+        private void Measure()
+        {
             _breasts.Clear();
             _torso.Clear();
-            Limb(Part.LeftUpperArm, HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, 0.25f, 0.85f);
-            Limb(Part.RightUpperArm, HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, 0.25f, 0.85f);
-            Limb(Part.LeftLowerArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, 0.12f, 0.85f);
-            Limb(Part.RightLowerArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand, 0.12f, 0.85f);
-            Limb(Part.LeftThigh, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, 0.3f, 0.85f);
-            Limb(Part.RightThigh, HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, 0.3f, 0.85f);
+            // The arms as they are when they are not bent much: the skin folds at a bent elbow.
+            if (_limbs.Count == 0 || (Bend(true) < 60f && Bend(false) < 60f))
+            {
+                _limbs.Clear();
+                Arm(true);
+                Arm(false);
+                Leg(Part.LeftThigh, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg);
+                Leg(Part.RightThigh, HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg);
+            }
             Breast(Part.LeftBreast, _leftBreast);
             Breast(Part.RightBreast, _rightBreast);
             Torso();
             var sb = new System.Text.StringBuilder();
             sb.Append("limbs ");
-            for (int i = 0; i + 1 < _limbs.Count; i += 2) sb.Append(Cm(_limbs[i].Radius)).Append('-').Append(Cm(_limbs[i + 1].Radius)).Append(' ');
+            foreach (var l in _limbs)
+            {
+                foreach (var r in l) sb.Append(Cm(r.Radius)).Append(' ');
+                sb.Append("| ");
+            }
             sb.Append("breasts ");
             foreach (var b in _breasts) sb.Append(Cm(b.Radius)).Append(' ');
             sb.Append("torso ");
@@ -222,21 +252,81 @@ namespace PaimonPiercings
             Shapes = sb.ToString() + "cm";
         }
 
-        private void Limb(Part part, HumanBodyBones from, HumanBodyBones to, float f0, float f1)
+        private float Bend(bool left)
+        {
+            Transform a = _anim.GetBoneTransform(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm), b = _anim.GetBoneTransform(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm),
+                      c = _anim.GetBoneTransform(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
+            return a == null || b == null || c == null ? 180f : Vector3.Angle(b.position - a.position, c.position - b.position);
+        }
+
+        private static Round At(Transform bone, NVector3 p, float radius) => new Round { Bone = bone, Local = bone.InverseTransformPoint(Glue.U(p)), Radius = radius };
+
+        /// <summary>Cuts along a limb, from its own skin: the middle, and the radius of the wide way across (a round shape around an
+        /// oval limb: nothing of it sticks out).</summary>
+        private void Cuts(List<Round> to, int[] skin, Transform bone, NVector3 pa, NVector3 pb, float[] shares)
+        {
+            NVector3 axis = NVector3.Normalize(pb - pa), right = Across(axis), forward = NVector3.Cross(axis, right);
+            float length = NVector3.Distance(pa, pb);
+            foreach (float f in shares)
+            {
+                var cut = new List<NVector3>();
+                LimbGirth.Slice(_body.World, skin, NVector3.Lerp(pa, pb, f), axis, length * 0.35f, cut);
+                if (!BodyShapes.Ring(cut, right, forward, out NVector3 c, out NVector2 half, out _)) continue;
+                float r = Math.Max(half.X, half.Y);
+                if (r > length * 0.3f) continue;              // not a clean cut
+                to.Add(At(bone, c, r + 0.003f));
+            }
+        }
+
+        /// <summary>A whole arm without gaps: shoulder to wrist as one row of balls joined by capsules, the palm and the fingers.</summary>
+        private void Arm(bool left)
+        {
+            Transform B(HumanBodyBones l, HumanBodyBones r) => _anim.GetBoneTransform(left ? l : r);
+            Transform upper = B(HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm), lower = B(HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm),
+                      hand = B(HumanBodyBones.LeftHand, HumanBodyBones.RightHand);
+            if (upper == null || lower == null || hand == null) return;
+            NVector3 pu = Glue.N(upper.position), pl = Glue.N(lower.position), ph = Glue.N(hand.position);
+            int[] skin = _body.SleeveOf(left);
+            var row = new List<Round>();
+            Cuts(row, skin, upper, pu, pl, new[] { 0.3f, 0.5f, 0.7f, 0.88f });
+            if (row.Count > 0) row.Insert(0, At(upper, pu, row[0].Radius));
+            int elbow = row.Count;
+            Cuts(row, skin, lower, pl, ph, new[] { 0.12f, 0.3f, 0.5f, 0.7f, 0.9f });
+            if (elbow > 0 && elbow < row.Count)
+                row.Insert(elbow, At(lower, pl, Math.Max(row[elbow - 1].Radius, row[elbow].Radius) * 1.08f));   // the point of the elbow
+            if (row.Count < 2) return;
+            float wrist = row[row.Count - 1].Radius;
+            row.Add(At(hand, ph, wrist));
+            _limbs.Add(row);
+            // Palm and fingers from the bones: a palm is about as thick as half its wrist is wide.
+            float palm = wrist * 0.55f + 0.0025f;
+            var fingers = new[]
+            {
+                (B(HumanBodyBones.LeftThumbProximal, HumanBodyBones.RightThumbProximal), B(HumanBodyBones.LeftThumbIntermediate, HumanBodyBones.RightThumbIntermediate), B(HumanBodyBones.LeftThumbDistal, HumanBodyBones.RightThumbDistal)),
+                (B(HumanBodyBones.LeftIndexProximal, HumanBodyBones.RightIndexProximal), B(HumanBodyBones.LeftIndexIntermediate, HumanBodyBones.RightIndexIntermediate), B(HumanBodyBones.LeftIndexDistal, HumanBodyBones.RightIndexDistal)),
+                (B(HumanBodyBones.LeftMiddleProximal, HumanBodyBones.RightMiddleProximal), B(HumanBodyBones.LeftMiddleIntermediate, HumanBodyBones.RightMiddleIntermediate), B(HumanBodyBones.LeftMiddleDistal, HumanBodyBones.RightMiddleDistal)),
+                (B(HumanBodyBones.LeftLittleProximal, HumanBodyBones.RightLittleProximal), B(HumanBodyBones.LeftLittleIntermediate, HumanBodyBones.RightLittleIntermediate), B(HumanBodyBones.LeftLittleDistal, HumanBodyBones.RightLittleDistal)),
+            };
+            // The middle of the hand, open or a fist.
+            Transform knuckle = fingers[2].Item1;
+            if (knuckle != null) _limbs.Add(new List<Round> { At(hand, ph, wrist + 0.002f), At(hand, Glue.N(knuckle.position), wrist * 0.95f + 0.003f) });
+            foreach (var (p, i, d) in fingers)
+            {
+                if (p == null || i == null || d == null) continue;
+                float r = palm * 0.6f, root = palm, knuckleSize = palm * 0.8f;
+                if (p == fingers[0].Item1) { root = wrist * 0.9f + 0.002f; knuckleSize = palm; }   // the ball of the thumb
+                NVector3 pi = Glue.N(i.position), pd = Glue.N(d.position);
+                _limbs.Add(new List<Round> { At(hand, ph, root), At(p, Glue.N(p.position), knuckleSize), At(i, pi, r), At(d, pd + (pd - pi) * 0.6f, r * 0.85f) });
+            }
+        }
+
+        private void Leg(Part part, HumanBodyBones from, HumanBodyBones to)
         {
             Transform a = _anim.GetBoneTransform(from), b = _anim.GetBoneTransform(to);
             if (a == null || b == null) return;
-            NVector3 pa = Glue.N(a.position), pb = Glue.N(b.position), axis = NVector3.Normalize(pb - pa);
-            NVector3 right = Across(axis), forward = NVector3.Cross(axis, right);
-            var ends = new List<Round>();
-            foreach (float f in new[] { f0, f1 })
-            {
-                var cut = new List<NVector3>();
-                LimbGirth.Slice(_body.World, _body.Of(part), NVector3.Lerp(pa, pb, f), axis, NVector3.Distance(pa, pb) * 0.6f, cut);
-                if (!BodyShapes.Ring(cut, right, forward, out NVector3 c, out _, out float r)) return;
-                ends.Add(new Round { Bone = a, Local = a.InverseTransformPoint(Glue.U(c)), Radius = r });
-            }
-            _limbs.AddRange(ends);
+            var row = new List<Round>();
+            Cuts(row, _body.Of(part), a, Glue.N(a.position), Glue.N(b.position), new[] { 0.3f, 0.6f, 0.85f });
+            if (row.Count >= 2) _limbs.Add(row);
         }
 
         private void Breast(Part part, Transform bone)
@@ -279,10 +369,15 @@ namespace PaimonPiercings
         /// <summary>The shapes where she is now.</summary>
         public void AddColliders(List<Collider> to)
         {
-            for (int i = 0; i + 1 < _limbs.Count; i += 2)
+            foreach (var l in _limbs)
             {
-                Round a = _limbs[i], b = _limbs[i + 1];
-                to.Add(Collider.Capsule(Glue.N(a.Bone.TransformPoint(a.Local)), a.Radius, Glue.N(b.Bone.TransformPoint(b.Local)), b.Radius));
+                NVector3 from = Glue.N(l[0].Bone.TransformPoint(l[0].Local));
+                for (int i = 1; i < l.Count; i++)
+                {
+                    NVector3 at = Glue.N(l[i].Bone.TransformPoint(l[i].Local));
+                    to.Add(Collider.Capsule(from, l[i - 1].Radius, at, l[i].Radius));
+                    from = at;
+                }
             }
             foreach (var b in _breasts) to.Add(Collider.Ball(Glue.N(b.Bone.TransformPoint(b.Local)), b.Radius));
             for (int i = 0; i + 1 < _torso.Count; i++)
@@ -291,6 +386,32 @@ namespace PaimonPiercings
                 to.Add(Collider.Tube(Glue.N(a.Bone.TransformPoint(a.Local)), a.Half, Glue.N(b.Bone.TransformPoint(b.Local)), b.Half,
                                      Glue.N(a.Bone.TransformDirection(a.Right)), Glue.N(a.Bone.TransformDirection(a.Forward))));
             }
+        }
+
+        /// <summary>Diagnostics, independent of the shapes: how many of the points are inside her arms' drawn skin, and how deep (m).
+        /// Bakes her body.</summary>
+        public (int Count, float Deepest, string Where) InsideArms(List<NVector3> points)
+        {
+            string where = "";
+            int count = 0;
+            float deepest = 0f;
+            if (_body == null || !_body.Bake() || !_body.Sorted) return (0, 0f, where);
+            foreach (bool left in new[] { true, false })
+                for (int i = 0; i < points.Count; i++)
+                {
+                    NVector3 p = points[i];
+                    float d = BodyShapes.DepthInside(_body.World, _body.SleeveOf(left), p, 0.08f);
+                    if (d <= 0f) continue;
+                    count++;
+                    if (d <= deepest) continue;
+                    deepest = d;
+                    Transform s = _anim.GetBoneTransform(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm), e = _anim.GetBoneTransform(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm),
+                              h = _anim.GetBoneTransform(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
+                    NVector3 ps = Glue.N(s.position), pe = Glue.N(e.position), ph = Glue.N(h.position);
+                    where = "point " + i + " in the " + (left ? "left" : "right") + " arm, " + Cm(NVector3.Distance(p, ps)) + " from the shoulder, " + Cm(NVector3.Distance(p, pe)) + " from the elbow, " +
+                            Cm(NVector3.Distance(p, ph)) + " from the wrist, off the bones " + Cm(Math.Min(BodyShapes.SegmentDistance(p, ps, pe), BodyShapes.SegmentDistance(p, pe, ph)));
+                }
+            return (count, deepest, where);
         }
 
         private static string Cm(float m) => (m * 100f).ToString("0.0", CultureInfo.InvariantCulture);

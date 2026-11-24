@@ -74,6 +74,50 @@ namespace PaimonPiercings.Logic
             return radius > 1e-4f;
         }
 
+        /// <summary>How deep a point is inside a skin (m; 0 = outside): the skin turns around it by more than half (generalised winding
+        /// number, right for skins with an open end too), and the distance to the nearest triangle.</summary>
+        public static float DepthInside(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> triangles, Vector3 p, float reach)
+        {
+            float best = reach * reach;
+            for (int t = 0; t + 2 < triangles.Count; t += 3)
+            {
+                Vector3 a = vertices[triangles[t]];
+                if ((a - p).LengthSquared() > 4f * reach * reach) continue;
+                best = Math.Min(best, (p - Closest(p, a, vertices[triangles[t + 1]], vertices[triangles[t + 2]])).LengthSquared());
+            }
+            if (best >= reach * reach) return 0f;             // nowhere near
+            double solid = 0;
+            for (int t = 0; t + 2 < triangles.Count; t += 3)
+            {
+                Vector3 a = vertices[triangles[t]] - p, b = vertices[triangles[t + 1]] - p, c = vertices[triangles[t + 2]] - p;
+                float la = a.Length(), lb = b.Length(), lc = c.Length();
+                solid += 2 * Math.Atan2(Vector3.Dot(a, Vector3.Cross(b, c)), la * lb * lc + Vector3.Dot(a, b) * lc + Vector3.Dot(b, c) * la + Vector3.Dot(c, a) * lb);
+            }
+            return Math.Abs(solid) > 2 * Math.PI ? (float)Math.Sqrt(best) : 0f;
+        }
+
+        /// <summary>The point of a triangle nearest to p.</summary>
+        public static Vector3 Closest(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
+        {
+            Vector3 ab = b - a, ac = c - a, ap = p - a;
+            float d1 = Vector3.Dot(ab, ap), d2 = Vector3.Dot(ac, ap);
+            if (d1 <= 0f && d2 <= 0f) return a;
+            Vector3 bp = p - b;
+            float d3 = Vector3.Dot(ab, bp), d4 = Vector3.Dot(ac, bp);
+            if (d3 >= 0f && d4 <= d3) return b;
+            float vc = d1 * d4 - d3 * d2;
+            if (vc <= 0f && d1 >= 0f && d3 <= 0f) return a + ab * (d1 / (d1 - d3));
+            Vector3 cp = p - c;
+            float d5 = Vector3.Dot(ab, cp), d6 = Vector3.Dot(ac, cp);
+            if (d6 >= 0f && d5 <= d6) return c;
+            float vb = d5 * d2 - d1 * d6;
+            if (vb <= 0f && d2 >= 0f && d6 <= 0f) return a + ac * (d2 / (d2 - d6));
+            float va = d3 * d6 - d5 * d4;
+            if (va <= 0f && d4 - d3 >= 0f && d5 - d6 >= 0f) return b + (c - b) * ((d4 - d3) / (d4 - d3 + (d5 - d6)));
+            float den = 1f / (va + vb + vc);
+            return a + ab * (vb * den) + ac * (vc * den);
+        }
+
         public static float SegmentDistance(Vector3 p, Vector3 a, Vector3 b)
         {
             Vector3 ab = b - a;

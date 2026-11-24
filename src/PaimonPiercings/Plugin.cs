@@ -40,15 +40,15 @@ namespace PaimonPiercings
             Outline = Config.Bind("Look", "Outline", 0.4f, new ConfigDescription("Width of the dark outline (0 = none; applies live).", new AcceptableValueRange<float>(0f, 2f)));
             ArmletSize = Config.Bind("Look", "ArmletSize", 1f, new ConfigDescription(
                 "Height of the armlets and size of their details (1 = as drawn, for the thickness of her arm; applies live).", new AcceptableValueRange<float>(0.5f, 1.5f)));
-            ArmletPosition = Config.Bind("Look", "ArmletPosition", 0.66f, new ConfigDescription(
+            ArmletPosition = Config.Bind("Look", "ArmletPosition", 0.61f, new ConfigDescription(
                 "Where the armlets' middles sit on her upper arms (0 = shoulder, 1 = elbow; applies live).", new AcceptableValueRange<float>(0.3f, 0.8f)));
-            CrestAngle = Config.Bind("Look", "CrestAngle", 30f, new ConfigDescription(
+            CrestAngle = Config.Bind("Look", "CrestAngle", 0f, new ConfigDescription(
                 "Where the armlets' crests with the stones face (degrees; 0 = outwards, 90 = forwards; applies live).", new AcceptableValueRange<float>(-90f, 180f)));
             RingSize = Config.Bind("Look", "RingSize", 1f, new ConfigDescription(
                 "Size of the nipple rings (follows her nipple size setting; applies live).", new AcceptableValueRange<float>(0.3f, 3f)));
             DepthCm = Config.Bind("Look", "DepthCm", 0.22f, new ConfigDescription(
                 "How far behind the nipple's tip the rings go through it (cm, scales with the nipple; applies live).", new AcceptableValueRange<float>(0f, 2f)));
-            ChainLength = Config.Bind("Chains", "Length", 0.72f, new ConfigDescription(
+            ChainLength = Config.Bind("Chains", "Length", 0.61f, new ConfigDescription(
                 "Length of the chains as a share of the way from the nipple over the shoulder down to the armlet (applies live). When a pose " +
                 "needs more, beads come out of the armlets.", new AcceptableValueRange<float>(0.45f, 1.2f)));
             Damping = Config.Bind("Chains", "Damping", 1.5f, new ConfigDescription(
