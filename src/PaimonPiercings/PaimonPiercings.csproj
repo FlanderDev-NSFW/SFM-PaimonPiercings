@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(RepoRoot)build\SfmMod.props" />
+
+  <PropertyGroup>
+    <AssemblyName>PaimonPiercings</AssemblyName>
+    <RootNamespace>PaimonPiercings</RootNamespace>
+    <Version>0.1.0</Version>
+    <Description>PaimonPiercings - SecretFlasherManaka BepInEx IL2CPP mod</Description>
+  </PropertyGroup>
+
+  <!-- Compile the shared SfmKit sources into this DLL (remove this line if you do not use it). -->
+  <Import Project="$(RepoRoot)build\SfmKit.props" />
+  <Import Project="$(RepoRoot)build\SfmMod.targets" />
+</Project>
