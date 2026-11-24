@@ -21,7 +21,8 @@ Her collar, ear, navel and leg jewellery is not part of this mod.
 | Models | `Logic/Jewels.cs` (shapes), `JewelMesh.cs` (tubes, balls, sheets). The armlet is laid out flat (x around the arm) and bent around hers. ~32 500 vertices |
 | Drawn lines | `Logic/Relief.cs`: the flat armlet as a height map + engraving -> texture dark in grooves; matcaps for gold and ruby; made on a worker thread (`Models`) |
 | Arm shape | `Logic/ArmFit.cs`: second order radius curve at two heights that clears every skin point; mesh bent to it |
-| Chain | `Logic/BeadChain.cs`: Verlet; all lengths solved at once (tridiagonal), link by link when that has not converged; friction; beads in reserve come out at the armlet |
+| Chain | `Logic/BeadChain.cs`: Verlet; all lengths solved at once (tridiagonal), link by link when that has not converged; friction; fixed length; how much it needs (`Tighten`) |
+| Breasts | `Logic/BreastPull.cs`, `JewelController.TurnBreast`: the root bone stretched and turned in LateUpdate, put back in Update |
 | Ring | `Logic/RingHang.cs`: swings about the piercing only; limits from a cut through her breast |
 | Body | `Skin.cs` (bake, sort into parts by moving bones apart), `BodyMeter.cs` (tips, sleeves, clothes, shapes), `Logic/BodyShapes.cs`, `Collider.cs` |
 | Drawing | `JewelRig.cs`: pieces, one mesh per chain written in place every frame, toon materials |
@@ -62,6 +63,26 @@ armlets, 4 = no chains, 8 = ignore clothes. Look at the models without the game:
   (hands at her chest): up to 3 beads in 11 of 264 frames, at most 2 mm, at a finger.
 - Cost 1.3 ms per frame standing, ~2 arms up, ~3 running (`ClipTest` itself slows the game: more sub-steps per slow frame).
 - My slip: the first results for four poses were all the arms-up pose (a pose key does not toggle back); look at a screenshot per pose.
+
+### Fixed length, breasts pulled (2026-11-24, user: "dynamic length, I'd like it to be static ... moving the arms too much can pull on the breasts
+(similar to NippleTether)"; 84 tests) - replaces the beads in reserve above
+- Length: 0.59 x (nipple - collar bone - shoulder - clasp), parts of her that keep their lengths; made once, anew for another body or setting
+  (the bones settle for 3 s after a load). First save 31.04 cm as before, in every pose; Amateur save 18.1 cm (before 16.2, then measured in her pose).
+- `Breasts.MaxStretchCm` 15 (x height; the user's NippleTether setting), `MaxAngle` 80, `Elongation` 1.5, `MaxElongation` 0.5. Beyond that the
+  beads are drawn apart.
+- Pull = the length the chain needs, its own way pulled tight round her limbs (`Tighten`: geometry), minus what it has. Not the solver's
+  momentary stretch (the first try): walking pulled 13 - 15 cm with a slack chain, and it trembled.
+- Dead band and "no further back than the slack": still at 16 - 18 cm, constant to 0.01 cm. A pulled breast's own ball is not in its chain's way
+  (it fed back: 14 - 16 cm trembling).
+- Lengthened only as far as the pull goes outwards (`BreastPull.Elongation`). NippleTether lengthens by the size of the pull: cuffed behind her
+  that moved the nipple away from its chain (gap 30 -> 36 cm, at the limit).
+- A chain wound far round a bent arm is laid in front (`Wound`), as one that stays behind it.
+- The root bones are put back when they are as written, in Update or before the next write, so a second mod that writes them (NippleTether) can put
+  its own back first. Not tested with NippleTether worn.
+- L3: standing 0 cm pulled; arms up (Armpit Squat) 16 - 18 cm, 49 - 55 degrees, chain needs 29.4 - 30.8 of 31.0 cm, 0 beads in her arms; control
+  `Debug.Disable 16`: 20 cm missing, beads drawn apart. Cuffed behind her: just reaches (30.6 cm), not pulled. Walking / running: moments of it when she
+  swings her bent arms, 0 at rest; 1 bead in an arm in 1 of 572 running frames. F7 while pulled: bone back to exactly 0 degrees, scale 1.
+  Cost 1.8 ms standing, 2.9 arms up.
 
 ## Tried and dropped
 - Copying the handcuff material as NipplePiercings does: its shading steps are 0 and it adds a realistic matcap at 1.5 - gold glowed flat

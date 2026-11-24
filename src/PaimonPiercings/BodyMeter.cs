@@ -366,6 +366,10 @@ namespace PaimonPiercings
         private static NVector3 Across(NVector3 axis) =>
             NVector3.Normalize(NVector3.Cross(axis, Math.Abs(axis.Y) < 0.9f ? NVector3.UnitY : NVector3.UnitX));
 
+        /// <summary>Where the breasts' balls are among the shapes (left, right), if both were measured.</summary>
+        public int FirstBreast { get; private set; }
+        public bool HasBreasts => _breasts.Count == 2;
+
         /// <summary>The shapes where she is now.</summary>
         public void AddColliders(List<Collider> to)
         {
@@ -379,6 +383,7 @@ namespace PaimonPiercings
                     from = at;
                 }
             }
+            FirstBreast = to.Count;
             foreach (var b in _breasts) to.Add(Collider.Ball(Glue.N(b.Bone.TransformPoint(b.Local)), b.Radius));
             for (int i = 0; i + 1 < _torso.Count; i++)
             {

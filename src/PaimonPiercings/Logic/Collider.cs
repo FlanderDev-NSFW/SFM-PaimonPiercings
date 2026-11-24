@@ -44,6 +44,9 @@ namespace PaimonPiercings.Logic
                                 tube ? Vector3.Normalize(Vector3.Lerp(from._right, to._right, f)) : default, tube ? Vector3.Normalize(Vector3.Lerp(from._forward, to._forward, f)) : default);
         }
 
+        /// <summary>The same shape with its radii times a share.</summary>
+        public Collider Smaller(float share) => new Collider(Shape, _a, _b, _ra * share, _rb * share, _right, _forward);
+
         public float Thickest => Math.Max(_ra.X, _rb.X);
 
         /// <summary>How far an end of the shape has moved since, besides moving <paramref name="along"/>.</summary>

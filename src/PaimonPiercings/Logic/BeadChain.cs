@@ -7,9 +7,9 @@ namespace PaimonPiercings.Logic
     /// <summary>
     /// A chain of beads hung between two points, world space, metres: Verlet points with both ends held; all bead lengths are
     /// corrected at once by solving the linearised constraints (a tridiagonal system, as "fast projection" does), so a 45 bead chain
-    /// keeps its length within a fraction of a per cent in a few passes. The chain has beads in reserve at its second end: when a pose
-    /// needs more than its usual length (the gap has grown, or the way around her arm is longer), beads come out there one after the
-    /// other, and go back in when they are not needed (<see cref="Out"/>). Only when all are out are they drawn apart.
+    /// keeps its length within a fraction of a per cent in a few passes. Its length never changes: <see cref="Missing"/> says how much it is
+    /// too short for its way between its ends round her limbs, which the caller turns into a pull on her breast; what is left
+    /// spreads the beads evenly (<see cref="Stretch"/>).
     /// <para><b>Collisions.</b> Beads are pushed out of <see cref="Colliders"/> and slide on them with friction. The shapes move between
     /// frames, so they are interpolated over the sub-steps, with more steps when they are fast. For capsules (limbs) the chain
     /// remembers where from the axis each bead was; a bead whose way since the last step led through the limb is put back on the
@@ -37,9 +37,8 @@ namespace PaimonPiercings.Logic
         private Vector3[] _side = Array.Empty<Vector3>(); // per shape and bead: where it is from the axis (zero = not near)
         private readonly List<Collider> _before = new List<Collider>(), _now = new List<Collider>();
         private readonly float _pitch, _radius;
-        private int _active;                      // beads out now; the last one may be partly in
-        private float _out, _usual, _lastRest;
-        private float _last = StepSeconds, _stuck, _pull = 1f, _fast;
+        private readonly int _active;             // beads
+        private float _last = StepSeconds, _stuck, _fast;
         private bool _hung;
 
         public float Damping = 1.5f;
@@ -50,17 +49,18 @@ namespace PaimonPiercings.Logic
         /// <summary>The shapes where they are now (at most <see cref="MaxColliders"/>, always in the same order).</summary>
         public readonly List<Collider> Colliders = new List<Collider>();
 
-        /// <summary>All beads, those in reserve included.</summary>
-        public int Beads => _x.Length - 1;
-        /// <summary>Beads out now.</summary>
-        public int Active => _active;
+        public int Beads => _active;
         public int Count => _active + 1;
         public Vector3 Joint(int k) => _x[k];
-        /// <summary>The length out now, and the usual one.</summary>
-        public float Out => _out;
-        public float Usual => _usual;
-        public float Whole => _pitch * Beads;
-        /// <summary>How much longer than its own the beads' pitch is now (1 = not pulled).</summary>
+        public float Length => _pitch * _active;
+        /// <summary>The length it needs (m): its own way between its ends, pulled tight round her limbs (geometry: whether it swings or is
+        /// stretched for a moment does not matter). <see cref="Missing"/> and <see cref="Slack"/>: the difference to what it has.</summary>
+        public float Needed { get; private set; }
+        public float Missing => Math.Max(0f, Needed - Length);
+        public float Slack => Math.Max(0f, Length - Needed);
+        /// <summary>The way it leaves its first end when pulled tight.</summary>
+        public Vector3 PullDirection => _tight[1] - _tight[0];
+        /// <summary>How far its beads are drawn apart (1 = not).</summary>
         public float Stretch { get; private set; } = 1f;
         /// <summary>Beads touching something in the last step, beads put back on their side of a limb since the start, and how often
         /// the chain was stuck in her and laid anew (diagnostics).</summary>
@@ -68,23 +68,16 @@ namespace PaimonPiercings.Logic
         public int PutBack { get; private set; }
         public int Relaid { get; private set; }
         public (int Bead, int Shape, float Off, float Was, float Turn) LastPutBack { get; private set; }
-        /// <summary>How much longer than its beads the chain was drawn in the last step.</summary>
-        public float Pull => _pull;
         public int Steps { get; private set; }
         public float Fast => _fast;
         public int Moving { get; private set; }
 
-        /// <param name="beads">Beads that are usually out.</param>
-        /// <param name="reserve">Beads in reserve.</param>
         /// <param name="pitch">From bead to bead, m.</param>
         /// <param name="radius">Half a bead's thickness, m (kept off the skin).</param>
-        public BeadChain(int beads, int reserve, float pitch, float radius)
+        public BeadChain(int beads, float pitch, float radius)
         {
-            if (beads < 2 || reserve < 0) throw new ArgumentException("a chain needs at least two beads");
-            _usual = _out = beads * pitch;
+            if (beads < 2) throw new ArgumentException("a chain needs at least two beads");
             _active = beads;
-            _lastRest = pitch;
-            beads += reserve;
             _x = new Vector3[beads + 1];
             _prev = new Vector3[beads + 1];
             _contact = new Vector3[beads + 1];
@@ -129,11 +122,6 @@ namespace PaimonPiercings.Logic
             float h = Math.Min(dt / steps, StepSeconds);
             Steps = steps;
             Vector3 a0 = _x[0], b0 = _x[n];
-            // Out as fast as it is needed, back in slowly.
-            float need = Math.Max(_usual, Vector3.Distance(a, b) * Room);
-            if (_pull > 1.015f) need = Math.Max(need, _out * Math.Min(_pull, 1.05f));
-            else if (_pull > 1.008f) need = Math.Max(need, _out);
-            Pay(need > _out ? need : Math.Max(need, _out - PayIn * dt), b0);
             for (int s = 1; s <= steps; s++)
             {
                 float f = (float)s / steps;
@@ -141,6 +129,7 @@ namespace PaimonPiercings.Logic
                 for (int i = 0; i < Colliders.Count; i++) _now.Add(Collider.Lerp(_before[i], Colliders[i], f));
                 Step(Vector3.Lerp(a0, a, f), Vector3.Lerp(b0, b, f), h, (float)Math.Exp(-Damping * h));
             }
+            Tighten();
             Remember();
             // Beads that stay in a limb (it closed on them, or a pose jumped): laid anew on the clear way.
             _stuck = InLimbs() > StuckDepth ? _stuck + dt : Math.Min(_stuck, 0f) + (_stuck < 0f ? dt : 0f);
@@ -163,46 +152,22 @@ namespace PaimonPiercings.Logic
             _now.AddRange(Colliders);
             _side = new Vector3[_now.Count * _x.Length];
             _between = new Vector3[_now.Count * _x.Length];
-            Pay(Math.Max(_usual, Vector3.Distance(a, b) * Room), b);
             Hang(a, b);
             _last = StepSeconds;
-            _pull = 1f;
             FindNear();
             NoteSides();
             for (int s = 0; s < 90; s++)                      // it settles onto her at once
-            {
-                if (_pull > 1.015f && s > 30) Pay(_out * Math.Min(_pull, 1.05f), b);
                 Step(a, b, StepSeconds, 0.9f);
-            }
             for (int k = 0; k <= _active; k++) _prev[k] = _x[k];
+            Tighten();
             _hung = true;
         }
-
-        public const float Room = 1.04f;       // a chain this much longer than the gap still hangs a little
-        public const float PayIn = 0.12f;      // m/s
-
-        /// <summary>Beads out to a length: new ones appear at the second end, with no length yet.</summary>
-        private void Pay(float length, Vector3 end)
-        {
-            _out = Math.Clamp(length, 2f * _pitch, Whole);
-            int active = Math.Clamp((int)Math.Ceiling(_out / _pitch - 1e-4f), 2, Beads);
-            for (int k = _active + 1; k <= active; k++)
-            {
-                _x[k] = _prev[k] = end;
-                for (int c = 0; (c + 1) * _x.Length <= _side.Length; c++) _side[c * _x.Length + k] = _side[c * _x.Length + _active - 1];
-            }
-            if (active < _active) _x[active] = _prev[active] = end;
-            _active = active;
-            _lastRest = Math.Max(_out - (active - 1) * _pitch, _pitch * 0.02f);
-        }
-
-        private float Rest(int k, float pitch) => k == _active - 1 ? pitch * (_lastRest / _pitch) : pitch;
 
         private void Step(Vector3 a, Vector3 b, float h, float keep)
         {
             int n = _active;
             float span = Vector3.Distance(a, b);
-            Stretch = Math.Max(1f, span * 1.002f / _out);
+            Stretch = Math.Max(1f, span * 1.002f / Length);
             float pitch = _pitch * Stretch, speed = keep * h / _last;
             _last = h;
             _x[0] = _prev[0] = a;
@@ -232,16 +197,7 @@ namespace PaimonPiercings.Logic
             PushOut(true);
             NoteSides();
             Touching = 0;
-            float drag = (float)Math.Pow(1f - Friction, h / StepSeconds), length = 0f;
-            int tight = 0;
-            for (int k = 0; k < n - 1; k++)
-            {
-                float d = Vector3.Distance(_x[k], _x[k + 1]);
-                length += d;
-                if (d > pitch * 1.006f) tight++;
-            }
-            // Tight as a whole (round her arm, say), not squeezed apart at one place.
-            _pull = tight * 2 > n ? (length + Rest(n - 1, pitch)) / (_out * Stretch) : 1f;
+            float drag = (float)Math.Pow(1f - Friction, h / StepSeconds);
             for (int k = 1; k < n; k++)
             {
                 if (_contact[k] == Vector3.Zero) continue;
@@ -267,7 +223,7 @@ namespace PaimonPiercings.Logic
                 Vector3 d = _x[k + 1] - _x[k];
                 float len = d.Length();
                 _dir[k] = len > 1e-9f ? d / len : Vector3.UnitY;
-                _rhs[k] = len - Rest(k, pitch);
+                _rhs[k] = len - pitch;
                 float wa = k == 0 ? 0f : 1f, wb = k + 1 == n ? 0f : 1f;
                 _diag[k] = wa + wb + 0.002f;                  // a little give: a taut chain has no exact solution
             }
@@ -303,9 +259,8 @@ namespace PaimonPiercings.Logic
                     Vector3 d = _x[k + 1] - _x[k];
                     float len = d.Length(), wa = k == 0 ? 0f : 1f, wb = k + 1 == n ? 0f : 1f;
                     if (len < 1e-9f) continue;
-                    float rest = Rest(k, pitch);
-                    worst = Math.Max(worst, Math.Abs(len - rest) / pitch);
-                    d *= (len - rest) / (len * (wa + wb));
+                    worst = Math.Max(worst, Math.Abs(len - pitch) / pitch);
+                    d *= (len - pitch) / (len * (wa + wb));
                     _x[k] += d * wa;
                     _x[k + 1] -= d * wb;
                 }
@@ -337,7 +292,7 @@ namespace PaimonPiercings.Logic
         /// <summary>How deep a bead may be in a shape: 0, but next to an end that is in it, where the beads can only come out of it one
         /// after the other.</summary>
         private float Allowed(int shape, float bead) =>
-            Math.Max(0f, Math.Max(_endA[shape] - 0.85f * _pitch * bead, _endB[shape] - 0.85f * (_pitch * (_active - 1 - bead) + _lastRest)));
+            Math.Max(0f, Math.Max(_endA[shape] - 0.85f * _pitch * bead, _endB[shape] - 0.85f * _pitch * (_active - bead)));
 
         private void PushOut(bool limbsOnly)
         {
@@ -441,6 +396,57 @@ namespace PaimonPiercings.Logic
             return sb.ToString();
         }
 
+        private const int TightPoints = 18, TightRounds = 40;
+        private readonly Vector3[] _tight = new Vector3[TightPoints + 1];
+
+        /// <summary>The chain's way pulled tight: points on it, each drawn to the middle between its neighbours (over-relaxed), kept out of
+        /// the limbs and on the side of them it is on.</summary>
+        private void Tighten()
+        {
+            for (int k = 0; k <= TightPoints; k++)
+            {
+                float at = (float)k / TightPoints * _active;
+                int i = Math.Min((int)at, _active - 1);
+                _tight[k] = Vector3.Lerp(_x[i], _x[i + 1], at - i);
+            }
+            // Only limbs that could be in its way.
+            Vector3 lo = _tight[0], hi = _tight[0];
+            foreach (var p in _tight) { lo = Vector3.Min(lo, p); hi = Vector3.Max(hi, p); }
+            Vector3 middle = (lo + hi) / 2f;
+            float around = Vector3.Distance(lo, hi) / 2f;
+            ulong limbs = 0;
+            for (int i = 0; i < _now.Count; i++)
+                if (_now[i].Shape == Collider.ShapeKind.Capsule && _now[i].Bounds(middle) < around + _radius) limbs |= 1UL << i;
+            for (int r = 0; r < TightRounds; r++)
+            {
+                float omega = r < TightRounds - 8 ? 1.6f : 1f;
+                for (int n = 1; n < TightPoints; n++)
+                {
+                    int k = r % 2 == 0 ? n : TightPoints - n;
+                    Vector3 was = _tight[k], p = was + ((_tight[k - 1] + _tight[k + 1]) / 2f - was) * omega;
+                    for (ulong m = limbs; m != 0; m &= m - 1)
+                    {
+                        int i = BitOperations.TrailingZeroCount(m);
+                        var c = _now[i];
+                        // Next to an end that is in the limb itself: as deep as that.
+                        float allowed = Math.Max(_endA[i] - 0.85f * Vector3.Distance(p, _tight[0]), _endB[i] - 0.85f * Vector3.Distance(p, _tight[TightPoints]));
+                        float depth = c.Depth(p, _radius, out Vector3 normal);
+                        if (allowed <= 0f && c.Through(c.FromAxis(was), p, _radius, out Vector3 side))
+                        {
+                            depth = c.DepthAlong(p, _radius, side);
+                            normal = side;
+                        }
+                        depth -= Math.Max(0f, allowed);
+                        if (depth > 0f) p += normal * depth;
+                    }
+                    _tight[k] = p;
+                }
+            }
+            float length = 0f;
+            for (int k = 0; k < TightPoints; k++) length += Vector3.Distance(_tight[k], _tight[k + 1]);
+            Needed = length;
+        }
+
         /// <summary>Whether the chain passes an arm (shoulder, elbow, wrist) on its back: somewhere it goes from the arm's outer side to its
         /// inner side behind it. <paramref name="outwards"/> and <paramref name="front"/>: directions at the arm.</summary>
         public bool Behind(Vector3 shoulder, Vector3 elbow, Vector3 wrist, Vector3 outwards, Vector3 front, float reach)
@@ -509,7 +515,7 @@ namespace PaimonPiercings.Logic
                 return;
             }
             float span = Vector3.Distance(a, b);
-            float sag = _out > span ? (float)Math.Sqrt(3.0 / 8.0 * Math.Max(span, _out * 0.2f) * (_out - span)) : 0f;
+            float sag = Length > span ? (float)Math.Sqrt(3.0 / 8.0 * Math.Max(span, Length * 0.2f) * (Length - span)) : 0f;
             for (int k = 0; k <= n; k++)
             {
                 float t = (float)k / n;
@@ -517,18 +523,16 @@ namespace PaimonPiercings.Logic
             }
         }
 
-        /// <summary>Bead k: its centre, its rotation (x along the chain), how much it is drawn out along x, and its size (a bead
-        /// coming out is smaller; 0 = in reserve).</summary>
-        public (Vector3 Centre, Quaternion Rotation, float Stretch, float Size) Bead(int k)
+        /// <summary>Bead k: its centre, its rotation (x along the chain), and how much it is drawn out along x.</summary>
+        public (Vector3 Centre, Quaternion Rotation, float Stretch) Bead(int k)
         {
-            if (k >= _active) return (_x[_active], Quaternion.Identity, 0f, 0f);
             Vector3 a = _x[k], b = _x[k + 1], axis = b - a;
             float len = axis.Length();
             axis = len < 1e-9f ? Vector3.UnitX : axis / len;
             Vector3 side = Vector3.Cross(axis, Vector3.UnitY);
             if (side.LengthSquared() < 1e-6f) side = Vector3.Cross(axis, Vector3.UnitZ);
             side = Vector3.Normalize(side);
-            return ((a + b) / 2f, Turn.Look(side, Vector3.Cross(side, axis)), len / _pitch, k == _active - 1 ? Math.Min(1f, 0.35f + 0.65f * _lastRest / _pitch) : 1f);
+            return ((a + b) / 2f, Turn.Look(side, Vector3.Cross(side, axis)), len / _pitch);
         }
 
         private static bool Finite(Vector3 v) => float.IsFinite(v.X + v.Y + v.Z);

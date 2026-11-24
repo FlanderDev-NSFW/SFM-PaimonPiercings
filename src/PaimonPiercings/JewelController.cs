@@ -44,7 +44,17 @@ namespace PaimonPiercings
             public Piece Ring, Armlet;
             public BeadMesh Beads;
             public BeadChain Chain;
-            public float ChainLength, ChainScale;
+            public float ChainReach, ChainScale, Reach;
+            public string ChainMade = "";
+            public Transform Collar;
+            public readonly BreastPull Pull = new BreastPull();
+            // The breast turn written in LateUpdate, put back in the next frame.
+            public bool Written;
+            public Quaternion SavedRot, WrittenRot;
+            public Vector3 SavedScale, WrittenScale;
+            public float Angle, Elongated = 1f;
+            public float NippleSize = -1f;          // the piercing point's scale while the breast is not stretched (it scales with it)
+            public float WoundSince = -1f;          // the chain is wound round her arm and pulls since
             public float BehindSince = -1f;         // the chain hangs behind the arm since
             public int Returned;                    // how often it was brought back to the front
             public ArmFit Fit;
@@ -87,11 +97,15 @@ namespace PaimonPiercings
         {
             if (_preCull != null && Camera.onPreCull != null)
                 Camera.onPreCull = Il2CppSystem.Delegate.Remove(Camera.onPreCull, _preCull)?.Cast<Camera.CameraCallback>();
+            try { PutBackBreasts(true); }
+            catch (Exception) { /* she is gone */ }
             if (_root != null) UnityEngine.Object.Destroy(_root);
         }
 
         private void Update()
         {
+            try { PutBackBreasts(false); }
+            catch (Exception e) { Fail("putting the breasts back", e); }
             try { if (!_itemAdded) _itemAdded = CostumeItem.TryAdd(); }
             catch (Exception e) { _itemAdded = true; Fail("adding the costume menu item", e); }
             try
@@ -135,6 +149,11 @@ namespace PaimonPiercings
                 s.FitKey = "";
                 s.Shoulder = anim.GetBoneTransform(i == 0 ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
                 s.Elbow = anim.GetBoneTransform(i == 0 ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+                s.Collar = anim.GetBoneTransform(i == 0 ? HumanBodyBones.LeftShoulder : HumanBodyBones.RightShoulder);
+                s.Reach = 0f;
+                s.NippleSize = -1f;
+                s.Written = false;
+                s.Pull.Reset();
             }
             if (_sides[0].Breast == null || _sides[1].Breast == null) return;
             _anim = anim;
@@ -144,6 +163,71 @@ namespace PaimonPiercings
             _bodyKey = "";
             _wornSince = Time.time;
             Plugin.Logger.LogInfo("[SFM-ACCEPT] body: found (skin " + (body != null) + ")");
+        }
+
+        // --- the breasts (after NippleTether's TetherController) -----------------------------------------------------------------
+
+        /// <summary>The breasts drawn towards their taut chains, written after the animator so it shows on the skinned body; from what
+        /// the chains measured in the last frame's render.</summary>
+        private void LateUpdate()
+        {
+            try
+            {
+                PutBackBreasts(true);
+                if (!Plugin.Worn.Value || _anim == null || _root == null || !_root.activeSelf) return;
+                foreach (var s in _sides) TurnBreast(s);
+            }
+            catch (Exception e) { Fail("pulling her breasts", e); }
+        }
+
+        [HideFromIl2Cpp]
+        private static void TurnBreast(Side s)
+        {
+            s.Angle = 0f;
+            s.Elongated = 1f;
+            if (s.Anchor == null || s.Breast == null || s.Breast.parent == null || s.Pull.Offset.LengthSquared() < 1e-8f) return;
+            Transform root = s.Breast.parent; // BreastRotateL / R
+            Vector3 pivot = root.position, r = s.Anchor.position - pivot, t = r + Glue.U(s.Pull.Offset);
+            s.SavedRot = root.localRotation;
+            s.SavedScale = root.localScale;
+            // Stretched along the root's local axis that points at the nipple as far as the pull goes outwards, then turned.
+            s.Elongated = BreastPull.Elongation(Glue.N(r), s.Pull.Offset, Plugin.Elongation.Value, Plugin.MaxElongation.Value);
+            if (s.Elongated > 1.0001f)
+            {
+                Vector3 local = root.InverseTransformDirection(r);
+                int axis = Math.Abs(local.x) > Math.Abs(local.y) ? (Math.Abs(local.x) > Math.Abs(local.z) ? 0 : 2) : (Math.Abs(local.y) > Math.Abs(local.z) ? 1 : 2);
+                Vector3 scale = s.SavedScale;
+                scale[axis] *= s.Elongated;
+                root.localScale = scale;
+                r = s.Anchor.position - pivot; // the stretched nipple
+            }
+            Quaternion q = Quaternion.RotateTowards(Quaternion.identity, Quaternion.FromToRotation(r, t), Plugin.MaxAngle.Value);
+            root.rotation = q * root.rotation;
+            s.WrittenRot = root.localRotation;
+            s.WrittenScale = root.localScale;
+            s.Written = true;
+            s.Angle = Quaternion.Angle(Quaternion.identity, q);
+        }
+
+        /// <summary>The breasts' root bones as the game left them. Tried in Update and before the next write: when another mod
+        /// (NippleTether) has written over it, only after that one has put its own back. <paramref name="last"/>: the game has written
+        /// them itself since, then nothing is left to do.</summary>
+        [HideFromIl2Cpp]
+        private void PutBackBreasts(bool last)
+        {
+            foreach (var s in _sides)
+            {
+                if (!s.Written) continue;
+                Transform root = s.Breast == null ? null : s.Breast.parent;
+                if (root == null) { s.Written = false; continue; }
+                bool mine = Quaternion.Angle(root.localRotation, s.WrittenRot) < 0.01f && (root.localScale - s.WrittenScale).sqrMagnitude < 1e-10f;
+                if (mine)
+                {
+                    root.localRotation = s.SavedRot;
+                    root.localScale = s.SavedScale;
+                }
+                if (mine || last) s.Written = false;
+            }
         }
 
         [HideFromIl2Cpp]
@@ -163,11 +247,15 @@ namespace PaimonPiercings
                     Status = "off";
                     _wornSince = Time.time;
                     _nextBake = 0f;
-                    foreach (var s in _sides) { s.Chain?.Reset(); s.HasSwing = false; }
+                    foreach (var s in _sides) { s.Chain?.Reset(); s.HasSwing = false; s.Pull.Reset(); }
                     return;
                 }
                 var watch = Stopwatch.StartNew();
-                foreach (var s in _sides) ArmletFrame(s);
+                foreach (var s in _sides)
+                {
+                    if (!s.Written || s.NippleSize < 0f) s.NippleSize = s.Anchor.lossyScale.z;
+                    ArmletFrame(s);
+                }
                 if (Time.time >= _nextLook) LookAtClothes();
                 if (Time.time >= _nextBake) Measure();
                 _colliders.Clear();
@@ -259,7 +347,7 @@ namespace PaimonPiercings
         {
             string R(float v) => v.ToString("0.000", CultureInfo.InvariantCulture);
             var sb = new StringBuilder();
-            foreach (var s in _sides) sb.Append(R((float)Math.Round(ArmLength(s) / 0.004f))).Append(R((float)Math.Round(s.Anchor.lossyScale.z / 0.03f))).Append('|');
+            foreach (var s in _sides) sb.Append(R((float)Math.Round(ArmLength(s) / 0.004f))).Append(R((float)Math.Round(s.NippleSize / 0.03f))).Append('|');
             return sb.Append(Plugin.ArmletSize.Value).Append('|').Append(Plugin.ArmletPosition.Value).Append('|').Append(Plugin.CrestAngle.Value)
                      .Append('|').Append(Plugin.RingSize.Value).Append('|').Append(Plugin.DebugDisable.Value).ToString();
         }
@@ -286,7 +374,7 @@ namespace PaimonPiercings
         {
             Transform a = s.Anchor;
             NVector3 forward = Glue.N(a.forward);
-            s.HasApex = _meter.Tip(Glue.N(a.position), forward, a.lossyScale.z, out NVector3 tip, out int vertex);
+            s.HasApex = _meter.Tip(Glue.N(a.position), forward, s.NippleSize, out NVector3 tip, out int vertex);
             if (!s.HasApex) return;
             if (vertex != s.ApexVertex) Plugin.Logger.LogInfo("[SFM-ACCEPT] apex: " + s.Name + " nipple tip is vertex " + vertex);
             s.ApexVertex = vertex;
@@ -300,7 +388,7 @@ namespace PaimonPiercings
         }
 
         [HideFromIl2Cpp]
-        private static float Nipple(Side s) => s.Anchor.lossyScale.z / ReferenceNipple;
+        private static float Nipple(Side s) => s.NippleSize / ReferenceNipple;
 
         [HideFromIl2Cpp]
         private static float RingScale(Side s) => Plugin.RingSize.Value * Nipple(s);
@@ -366,7 +454,7 @@ namespace PaimonPiercings
 
             // The ring swings about the piercing (a small pendulum), between straight down and the chain's pull, until it lies on her.
             NVector3 pull = s.Chain != null && s.Chain.Count > 3 ? s.Chain.Joint(2) - s.Chain.Joint(0) : NVector3.Zero;
-            double want = RingHang.Clamp(RingHang.Angle(forward, up, -NVector3.UnitY, pull, s.Chain != null && s.Chain.Out > s.Chain.Usual * 1.02f ? 0.95f : 0.6f), s.SwingLow, s.SwingHigh);
+            double want = RingHang.Clamp(RingHang.Angle(forward, up, -NVector3.UnitY, pull, s.Pull.Offset.LengthSquared() > 1e-5f ? 0.95f : 0.6f), s.SwingLow, s.SwingHigh);
             if (!s.HasSwing) { s.Swing = want; s.SwingSpeed = 0; s.HasSwing = true; }
             for (float left = Math.Min(dt, 0.05f); left > 1e-5f; left -= 0.005f)
             {
@@ -390,8 +478,8 @@ namespace PaimonPiercings
               .Append(", ring at ").Append((s.Swing * 57.2958).ToString("0", CultureInfo.InvariantCulture)).Append(" of ").Append((s.SwingLow * 57.2958).ToString("0", CultureInfo.InvariantCulture))
               .Append("..").Append((s.SwingHigh * 57.2958).ToString("0", CultureInfo.InvariantCulture)).Append(" deg");
             if (chain)
-                sb.Append(", chain ").Append(s.Chain.Active).Append(" of ").Append(s.Chain.Beads).Append(" beads ").Append(Cm(s.Chain.Out)).Append(" cm over ").Append(Cm(NVector3.Distance(hook, clasp)))
-                  .Append(" cm, stretch ").Append(s.Chain.Stretch.ToString("0.00", CultureInfo.InvariantCulture)).Append(", ").Append(s.Chain.Touching).Append(" touching, deepest ").Append(Cm(Deepest(s))).Append(" cm");
+                sb.Append(", chain ").Append(s.Chain.Beads).Append(" beads ").Append(Cm(s.Chain.Length)).Append(" cm over ").Append(Cm(NVector3.Distance(hook, clasp)))
+                  .Append(" cm, missing ").Append(Cm(s.Chain.Missing)).Append(" of ").Append(Cm(s.Chain.Needed)).Append(", breast ").Append(Cm(s.Pull.Offset.Length())).Append(" cm ").Append(s.Angle.ToString("0", CultureInfo.InvariantCulture)).Append(" deg x").Append(s.Elongated.ToString("0.00", CultureInfo.InvariantCulture)).Append(", stretch ").Append(s.Chain.Stretch.ToString("0.00", CultureInfo.InvariantCulture)).Append(", ").Append(s.Chain.Touching).Append(" touching, deepest ").Append(Cm(Deepest(s))).Append(" cm");
             sb.Append(", armlet ").Append(Cm(s.Fit != null ? s.Fit.MeanRadius : 0f)).Append(" cm").Append(s.Sleeve > 0f ? " under a sleeve of " + Cm(s.Sleeve) + " cm" : "").Append(", shaped ").Append(s.Fits).Append("x; ");
         }
 
@@ -400,41 +488,74 @@ namespace PaimonPiercings
         {
             bool on = shown && s.Fit != null && (Plugin.DebugDisable.Value & 4) == 0;
             s.Beads?.Show(on);
-            if (!on) { s.Chain?.Reset(); return false; }
+            if (!on)
+            {
+                s.Chain?.Reset();
+                s.Pull.Update(Time.deltaTime, 0f, 1f, NVector3.Zero);
+                return false;
+            }
             float scale = Scale(s), pitch = Jewels.BeadPitch * scale;
             NVector3 shoulder = Glue.N(s.Shoulder.position);
-            // The same whatever the pose (but for her breasts' bounce).
-            float length = Plugin.ChainLength.Value * (NVector3.Distance(hook, shoulder) + NVector3.Distance(shoulder, clasp));
-            if (s.Chain == null || Math.Abs(scale / s.ChainScale - 1f) > 0.05f || Math.Abs(length / s.ChainLength - 1f) > 0.12f)
+            // The length does not change with her pose: from parts of her that keep their lengths (but for her breasts' bounce), as they
+            // were when it was made; anew for another body or setting.
+            bool pulled = s.Pull.Offset.LengthSquared() > 1e-8f, settling = Time.time - _wornSince < 3f; // her bones settle after a load
+            if (!pulled || s.Reach <= 0f)
             {
+                NVector3 collar = s.Collar != null ? Glue.N(s.Collar.position) : shoulder;
+                float reach = NVector3.Distance(Glue.N(s.Anchor.position), collar) + NVector3.Distance(collar, shoulder) + NVector3.Distance(shoulder, clasp);
+                s.Reach = s.Reach <= 0f || settling ? reach : s.Reach + (reach - s.Reach) * (1f - (float)Math.Exp(-Time.deltaTime));
+            }
+            string made = Plugin.ChainLength.Value + "|" + Plugin.RingSize.Value;
+            if (s.Chain == null || made != s.ChainMade || Math.Abs(scale / s.ChainScale - 1f) > 0.05f || Math.Abs(s.Reach / s.ChainReach - 1f) > (settling ? 0.015f : 0.12f))
+            {
+                float length = Plugin.ChainLength.Value * s.Reach;
                 int n = Math.Clamp((int)Math.Round(length / Math.Max(pitch, 1e-4f)), 6, 120);
-                // In reserve: enough for every pose (the whole way over the shoulder) and round her arm.
-                int reserve = Math.Clamp((int)Math.Ceiling(length / Plugin.ChainLength.Value * 1.25f / Math.Max(pitch, 1e-4f)) - n, 0, 120);
-                s.Chain = new BeadChain(n, reserve, pitch, Jewels.BeadRadius * scale);
-                s.ChainLength = length;
+                s.Chain = new BeadChain(n, pitch, Jewels.BeadRadius * scale);
+                s.ChainMade = made;
+                s.ChainReach = s.Reach;
                 s.ChainScale = scale;
                 s.Beads?.Destroy();
-                s.Beads = new BeadMesh("PaimonPiercings.Chain." + s.Name, _root.transform, s.Anchor.gameObject.layer, _models.Bead, n + reserve, scale * 100f, _materials.Small);
-                Plugin.Logger.LogInfo("[SFM-ACCEPT] chain: " + s.Name + " " + n + " + " + reserve + " beads of " + Cm(pitch) + " cm, " + Cm(length) + " cm long");
+                s.Beads = new BeadMesh("PaimonPiercings.Chain." + s.Name, _root.transform, s.Anchor.gameObject.layer, _models.Bead, n, scale * 100f, _materials.Small);
+                Plugin.Logger.LogInfo("[SFM-ACCEPT] chain: " + s.Name + " " + n + " beads of " + Cm(pitch) + " cm, " + Cm(n * pitch) + " cm long (reach " + Cm(s.Reach) + " cm)");
             }
             s.Chain.Damping = Plugin.Damping.Value;
             s.Chain.Gravity = new NVector3(0f, -9.81f * Plugin.Gravity.Value, 0f);
             LayWay(s, hook, clasp);
-            if (StaysBehind(s)) { s.Chain.Reset(); s.Returned++; }
+            if (StaysBehind(s) || Wound(s, hook, clasp)) { s.Chain.Reset(); s.Returned++; }
             s.Chain.Colliders.Clear();
             s.Chain.Colliders.AddRange(_colliders);
+            // A breast drawn out faces its chain: its ball (of a breast at rest) is not in the way then, and would push the chain that
+            // pulls it.
+            int ball = _meter.FirstBreast + (s.Left ? 0 : 1);
+            if (_meter.HasBreasts && ball < s.Chain.Colliders.Count && s.Chain.Colliders[ball].Shape == Collider.ShapeKind.Ball)
+                s.Chain.Colliders[ball] = s.Chain.Colliders[ball].Smaller(Math.Max(0f, 1f - s.Pull.Offset.Length() / (0.04f * _anim.transform.lossyScale.y)));
             long before = Stopwatch.GetTimestamp();
             s.Chain.Update(Time.deltaTime, hook, clasp);
             _chainMs += ((Stopwatch.GetTimestamp() - before) * 2000.0 / Stopwatch.Frequency - _chainMs) * 0.05;
+            s.Pull.MaxStretch = (Plugin.DebugDisable.Value & 16) != 0 ? 0f : Plugin.MaxStretchCm.Value / 100f * _anim.transform.lossyScale.y;
+            s.Pull.Tolerance = 0.003f + 0.004f * s.Chain.Length;
+            s.Pull.Update(Time.deltaTime, s.Chain.Missing, s.Chain.Slack, s.Chain.PullDirection);
             // Under a loose sleeve: not the beads at the armlet's end that are in the sleeve (they would show through its folds).
             int shownBeads = s.Chain.Beads;
             if (s.Sleeve > 0f)
             {
                 NVector3 elbow = Glue.N(s.Elbow.position);
-                shownBeads = s.Chain.Active;
+                shownBeads = s.Chain.Beads;
                 while (shownBeads > 0 && BodyShapes.SegmentDistance(s.Chain.Joint(shownBeads), shoulder, elbow) < s.Sleeve) shownBeads--;
             }
             s.Beads.Place(s.Chain, shownBeads);
+            return true;
+        }
+
+        /// <summary>The chain is wound far round her arm (its way is much longer than the gap) and pulls her breast for that: laid in front anew.</summary>
+        [HideFromIl2Cpp]
+        private static bool Wound(Side s, NVector3 hook, NVector3 clasp)
+        {
+            float gap = NVector3.Distance(hook, clasp);
+            if (s.Chain.Needed < gap + 0.3f * s.Chain.Length || s.Pull.Offset.Length() < 0.01f) { s.WoundSince = -1f; return false; }
+            if (s.WoundSince < 0f) s.WoundSince = Time.time;
+            if (Time.time - s.WoundSince < 0.15f) return false;
+            s.WoundSince = Time.time + 1f;                    // not again at once
             return true;
         }
 
@@ -493,7 +614,7 @@ namespace PaimonPiercings
             _clipWorst = Math.Max(_clipWorst, count);
             if (deepest > _clipDepth) { _clipDepth = deepest; _clipWhere = where; }
             Clip = _clipFrames + " frames, beads in her arms in " + _clipBad + " of them, most " + _clipWorst + ", deepest " + Cm(_clipDepth) + " cm " + _clipWhere + "; now " + count + " / " + Cm(deepest) +
-                   " cm; last " + _sides[1].Chain?.LastPutBack + ", ends in " + _sides[1].Chain?.EndDepths() + ", put back " + _sides[0].Chain?.PutBack + " / " + _sides[1].Chain?.PutBack + ", pull " + _sides[0].Chain?.Pull.ToString("0.000") + " / " + _sides[1].Chain?.Pull.ToString("0.000") + ", steps " + _sides[0].Chain?.Steps + " / " + _sides[1].Chain?.Steps + " moving " + _sides[0].Chain?.Moving + " fast " + _sides[0].Chain?.Fast.ToString("0.0") + " / " + _sides[1].Chain?.Fast.ToString("0.0") + ", to the front " + _sides[0].Returned + " / " + _sides[1].Returned + ", laid anew " + _sides[0].Chain?.Relaid + " / " + _sides[1].Chain?.Relaid + ", " + _colliders.Count + " shapes, " + PerFrame;
+                   " cm; last " + _sides[1].Chain?.LastPutBack + ", ends in " + _sides[1].Chain?.EndDepths() + ", put back " + _sides[0].Chain?.PutBack + " / " + _sides[1].Chain?.PutBack + ", steps " + _sides[0].Chain?.Steps + " / " + _sides[1].Chain?.Steps + " moving " + _sides[0].Chain?.Moving + " fast " + _sides[0].Chain?.Fast.ToString("0.0") + " / " + _sides[1].Chain?.Fast.ToString("0.0") + ", to the front " + _sides[0].Returned + " / " + _sides[1].Returned + ", laid anew " + _sides[0].Chain?.Relaid + " / " + _sides[1].Chain?.Relaid + ", " + _colliders.Count + " shapes, " + PerFrame;
         }
 
         [HideFromIl2Cpp]

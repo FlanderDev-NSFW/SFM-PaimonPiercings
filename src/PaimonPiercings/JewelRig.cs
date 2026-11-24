@@ -171,7 +171,8 @@ namespace PaimonPiercings
             NVector3* v = Elements(_vertices), n = Elements(_normals);
             for (int b = 0; b < Beads; b++)
             {
-                var (centre, q, stretch, size) = chain.Bead(b);
+                var (centre, q, stretch) = chain.Bead(b);
+                float size = 1f;
                 if (b >= shown) stretch = size = 0f;
                 NVector3 at = centre - origin;
                 lo = NVector3.Min(lo, at);
