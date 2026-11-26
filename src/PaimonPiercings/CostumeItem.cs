@@ -4,6 +4,7 @@ using ExposureUnnoticed2.Master.Cosplay;
 using ExposureUnnoticed2.Object3D.Player.Scripts;
 using ExposureUnnoticed2.Object3D.Player.Scripts.Costume;
 using ExposureUnnoticed2.ObjectUI.InventoryPanel;
+using ExposureUnnoticed2.ObjectUI.PcMenuPanel.OnlineShopPanel;
 using ExposureUnnoticed2.Scripts.Base;
 using ExposureUnnoticed2.Scripts.InGame;
 using ExposureUnnoticed2.Scripts.UI;
@@ -129,10 +130,33 @@ namespace PaimonPiercings
                 var dict = GameState.GameStateData?.PlayerCosplayPartsDict;
                 if (dict == null || _id < 0) return;
                 EnsureEntries();
-                dict[_uid] = Plugin.Worn.Value;
+                dict[_uid] = Shown;
             }
             catch (Exception e) { Fail("costume: equipped table", e); }
         }
+
+        private static bool _shopHidden;
+
+        /// <summary>
+        /// Whether the jewellery is on her now: worn (config), unless the Online Shop took it off. The shop keeps a copy of the
+        /// series' equipped entries (<c>OnlineShopPanelView.playerCosplayPartsDictCache</c>), takes every item of the series off for
+        /// its previews (on opening and on each tab) and writes the copy back when it closes. Its take-off reached <see cref="Wear"/>
+        /// and set <c>Worn = false</c> in the config, so the jewellery was gone after the shop (and every <c>selftest --game</c>
+        /// changed the dev copy's config). While the shop is open, a take-off only hides it (observed 2026-11-26).
+        /// </summary>
+        public static bool Shown
+        {
+            get
+            {
+                if (!_shopHidden) return Plugin.Worn.Value;
+                if (ShopOpen) return false;
+                _shopHidden = false; // the shop has closed: worn again by the config, also in the equipped table
+                Sync();
+                return Plugin.Worn.Value;
+            }
+        }
+
+        private static bool ShopOpen => OnlineShopPanelView.Instance != null;
 
         private static void SyncPrefix() => Sync();
 
@@ -194,7 +218,7 @@ namespace PaimonPiercings
         private static bool IsEquipPrefix(int uniqueId, ref bool __result)
         {
             if (uniqueId != _uid) return true;
-            __result = Plugin.Worn.Value;
+            __result = Shown;
             return false;
         }
 
@@ -209,6 +233,15 @@ namespace PaimonPiercings
         {
             try
             {
+                if (ShopOpen)
+                {
+                    // The shop's previews (Shown): not the player's choice, so the config stays as it is.
+                    _shopHidden = !on;
+                    Sync();
+                    Plugin.Logger.LogInfo("[SFM-ACCEPT] costume: " + (on ? "shown again" : "hidden") + " by the Online Shop (worn stays " + Plugin.Worn.Value + ")");
+                    return;
+                }
+                _shopHidden = false;
                 Plugin.Worn.Value = on;
                 Sync();
                 Plugin.Logger.LogInfo("[SFM-ACCEPT] costume: " + (on ? "equipped" : "taken off"));

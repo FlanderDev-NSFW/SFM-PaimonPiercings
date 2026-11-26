@@ -161,7 +161,7 @@ namespace PaimonPiercings
             _placedFrame = Time.frameCount;
             try
             {
-                bool on = Plugin.Worn.Value && _anim != null && _anim.gameObject.activeInHierarchy;
+                bool on = CostumeItem.Shown && _anim != null && _anim.gameObject.activeInHierarchy;
                 foreach (var s in _sides)
                     on = on && s.Anchor != null && s.Shoulder != null && s.Elbow != null && s.Breast != null && s.Breast.gameObject.activeInHierarchy;
                 on = on && Build();
