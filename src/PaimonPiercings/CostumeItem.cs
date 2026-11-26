@@ -41,8 +41,12 @@ namespace PaimonPiercings
             Prefix(AccessTools.Method(typeof(CosplayController), nameof(CosplayController.IsActiveParts)), nameof(IsActivePartsPrefix));
             Prefix(AccessTools.Method(typeof(InventoryPanelCosplayView), nameof(InventoryPanelCosplayView.ChangeSeries)), nameof(SyncPrefix));
             Prefix(AccessTools.Method(typeof(InventoryPanelView), nameof(InventoryPanelView.CalcEquipCount)), nameof(SyncPrefix));
+            // A loaded slot has no enhancement entries for the item (the game makes them only for a new game, and the save never
+            // holds them): added when the item is appended (TryAdd), right after each load and before the stage's costume setup
+            // (EnsureEntries).
+            harmony.Patch(AccessTools.Method(typeof(SaveManager), nameof(SaveManager.Load)), postfix: new HarmonyMethod(me, nameof(EnsurePrefix)));
             harmony.Patch(AccessTools.Method(typeof(PlayerCosplayManager), nameof(PlayerCosplayManager.SetupCostumeFromGameState)),
-                          postfix: new HarmonyMethod(me, nameof(SyncPrefix)));
+                          prefix: new HarmonyMethod(me, nameof(EnsurePrefix)), postfix: new HarmonyMethod(me, nameof(SyncPrefix)));
             Plugin.Worn.SettingChanged += (_, _) => Sync();
             harmony.Patch(AccessTools.Method(typeof(SaveManager), nameof(SaveManager.Save)),
                           prefix: new HarmonyMethod(me, nameof(SavePrefix)), postfix: new HarmonyMethod(me, nameof(SavePostfix)));
@@ -85,6 +89,8 @@ namespace PaimonPiercings
             _id = item.Id;
             Status = "id " + _id + " (unique " + _uid + ")";
             Plugin.Logger.LogInfo("[SFM-ACCEPT] costume: item " + Status + (template == null ? "; the game's nipple piercing record was not found" : ""));
+            // Also adds the enhancement entries: without Cosplay Loader the game's costume list is there only after the first load,
+            // so a slot is usually loaded already (NipplePiercings, observed 2026-11-26).
             Sync();
             return true;
         }
@@ -95,12 +101,53 @@ namespace PaimonPiercings
             try
             {
                 var dict = GameState.GameStateData?.PlayerCosplayPartsDict;
-                if (dict != null && _id >= 0) dict[_uid] = Plugin.Worn.Value;
+                if (dict == null || _id < 0) return;
+                EnsureEntries();
+                dict[_uid] = Plugin.Worn.Value;
             }
             catch (Exception e) { Fail("costume: equipped table", e); }
         }
 
         private static void SyncPrefix() => Sync();
+
+        /// <summary>
+        /// The item has the enhancement entries the game keeps for each record (<c>CosplayPartsReinforceEffectDict</c>: the game's
+        /// default, 3 ints; <c>CosplayReinforceLockState</c>: 4 bools). The game makes them for every record only for a new game, not
+        /// when it loads a slot, and the save never holds them (<see cref="SavePrefix"/>): without them <c>RCosplayParts.EffectIds</c>
+        /// threw KeyNotFoundException with the item worn at the stage start, she stayed outside the map and the game's exposure check
+        /// threw every frame (without Cosplay Loader, which hid it; observed 2026-11-26). Run when the item is appended (usually after
+        /// the first load), after every load, before the stage's costume setup and whenever the item is written into the equipped table
+        /// (<see cref="Sync"/>). L3 2026-11-26: a save with the item worn loads at the closet with 0 exceptions (before: outside the
+        /// map, 170 per 120 frames).
+        /// </summary>
+        private static void EnsureEntries()
+        {
+            var data = GameState.GameStateData;
+            if (data == null || _id < 0) return;
+            int added = 0;
+            var effects = data.CosplayPartsReinforceEffectDict;
+            if (effects != null && !effects.ContainsKey(_uid))
+            {
+                var defaults = GameStateFacade.CreateDefaultReinforceEffectCosplayParts();
+                effects[_uid] = defaults != null && defaults.ContainsKey(_uid) ? defaults[_uid] : new Il2CppStructArray<int>(3);
+                added++;
+            }
+            var locks = data.CosplayReinforceLockState;
+            if (locks != null && !locks.ContainsKey(_uid))
+            {
+                int length = 4; // the game's entries have 4 (observed); taken from one of them
+                foreach (var kv in locks) { if (kv.Value != null) length = kv.Value.Length; break; }
+                locks[_uid] = new Il2CppStructArray<bool>(length);
+                added++;
+            }
+            if (added > 0) Plugin.Logger.LogInfo("[SFM-ACCEPT] costume: " + added + " enhancement entries of the item added");
+        }
+
+        private static void EnsurePrefix()
+        {
+            try { EnsureEntries(); }
+            catch (Exception e) { Fail("costume: enhancement entries", e); }
+        }
 
         // --- hooks (each fails open: on an exception the game's own code runs) -------------------------------------------------
 
