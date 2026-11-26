@@ -95,17 +95,24 @@ armlets, 4 = no chains, 8 = ignore clothes. Look at the models without the game:
 ### Loads without Cosplay Loader (2026-11-26, found by the FMF session)
 - With the item worn and Cosplay Loader not installed, a loaded save put her **outside the map** at (-10.44, -3.39, -23.44) and the game
   logged 170 NullReferenceExceptions in 120 frames (`PlayerFacade.GetExposedBodyPartsByClothesAndCostume`, Custom Missions every frame).
-  The game makes the enhancement entries of a record (`CosplayPartsReinforceEffectDict`, `CosplayReinforceLockState`) only for a new game,
-  and the save never holds the item's (`SavePrefix`): after a load `RCosplayParts.EffectIds` threw KeyNotFoundException for the worn item and
-  the stage start stopped before she was placed. Cosplay Loader hid it (it makes entries for every record).
-- Fix: `CostumeItem.EnsureEntries` adds the two entries (the game's default, 3 ints; 4 bools) when the item is appended (without Cosplay
-  Loader the game's costume list is there only after the first load, so that is after the load), after `SaveManager.Load`, before
-  `SetupCostumeFromGameState` and whenever `Sync` writes the equipped table.
+  The game makes the enhancement entries of a record (`CosplayPartsReinforceEffectDict`, `CosplayReinforceLockState`) on a load (or a new
+  game) only for the records it has then, and the save never holds the item's (`SavePrefix`). The game's costume list (`MCosplay.dict`) is
+  lazy: without Cosplay Loader it is made only during the first load, so the item was appended after it and had no entries;
+  `RCosplayParts.EffectIds` threw KeyNotFoundException and the stage start stopped before she was placed. Cosplay Loader hid it: its
+  injection at the title initialises the list there (it writes no entries itself; found by the FMF session).
+- Fix, as in NipplePiercings 1.0.3: `CostumeItem.InitializeAtTitle` calls `MCosplay.CheckInitialize()` once at the title when the list is
+  still null and Cosplay Loader is not installed (with it, initialising first put our records before its outfits, whose ids are saved),
+  so the item is appended before any load and the game makes its entries; `CostumeItem.EnsureEntries` stays as a safety net (adds the two
+  entries, the game's default 3 ints and 4 bools, when the item is appended, after `SaveManager.Load`, before `SetupCostumeFromGameState`
+  and whenever `Sync` writes the equipped table).
 - L3 (slot 0; NipplePiercings, FMF and Cosplay Loader not in `plugins/`): before (the 2026-11-24 build) outside the map, 170 exceptions in
   120 frames, 10033 worn but in neither enhancement table; with the fix: at the closet (0.22, 0.01, -1.83), "2 enhancement entries of the
   item added", 0 exceptions, both tables 207 -> 208. Saved by closing the closet ("3 entries of the item kept out", closet closed); that save
   without the mod: at the closet, 0 exceptions, tables 207 / 207 / 190, no id past the game's. With Cosplay Loader: 0 exceptions, at the
-  closet. With NipplePiercings (crystal) as well, no Cosplay Loader: ids 33..44 and 45, 0 exceptions.
+  closet. With NipplePiercings (crystal) as well, no Cosplay Loader: ids 33..44 and 45, 0 exceptions. (These runs: safety net only.)
+- With the title initialisation: alone, no Cosplay Loader: "costume list initialised at the title (21 series)", item 33 appended before
+  the load, slot 0 at the closet, 0 exceptions, the safety net added nothing. With NipplePiercings: a new game placed her at home, 0
+  exceptions, both with and without Cosplay Loader (with it, its outfits were injected before our records, as before).
 
 ## Tried and dropped
 - Copying the handcuff material as NipplePiercings does: its shading steps are 0 and it adds a realistic matcap at 1.5 - gold glowed flat

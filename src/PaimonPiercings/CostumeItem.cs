@@ -6,6 +6,7 @@ using ExposureUnnoticed2.Object3D.Player.Scripts.Costume;
 using ExposureUnnoticed2.ObjectUI.InventoryPanel;
 using ExposureUnnoticed2.Scripts.Base;
 using ExposureUnnoticed2.Scripts.InGame;
+using ExposureUnnoticed2.Scripts.UI;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
@@ -41,9 +42,9 @@ namespace PaimonPiercings
             Prefix(AccessTools.Method(typeof(CosplayController), nameof(CosplayController.IsActiveParts)), nameof(IsActivePartsPrefix));
             Prefix(AccessTools.Method(typeof(InventoryPanelCosplayView), nameof(InventoryPanelCosplayView.ChangeSeries)), nameof(SyncPrefix));
             Prefix(AccessTools.Method(typeof(InventoryPanelView), nameof(InventoryPanelView.CalcEquipCount)), nameof(SyncPrefix));
-            // A loaded slot has no enhancement entries for the item (the game makes them only for a new game, and the save never
-            // holds them): added when the item is appended (TryAdd), right after each load and before the stage's costume setup
-            // (EnsureEntries).
+            // The game gives a loaded slot (or a new game) enhancement entries only for the records it has at that moment, and the
+            // save never holds the item's: if it was appended after the load, it has none. Added when the item is appended (TryAdd),
+            // right after each load and before the stage's costume setup (EnsureEntries).
             harmony.Patch(AccessTools.Method(typeof(SaveManager), nameof(SaveManager.Load)), postfix: new HarmonyMethod(me, nameof(EnsurePrefix)));
             harmony.Patch(AccessTools.Method(typeof(PlayerCosplayManager), nameof(PlayerCosplayManager.SetupCostumeFromGameState)),
                           prefix: new HarmonyMethod(me, nameof(EnsurePrefix)), postfix: new HarmonyMethod(me, nameof(SyncPrefix)));
@@ -58,7 +59,7 @@ namespace PaimonPiercings
         public static bool TryAdd()
         {
             if (_id >= 0) return true;
-            var series = MCosplay.dict;
+            var series = MCosplay.dict ?? InitializeAtTitle();
             if (series == null || !series.ContainsKey(Series)) return false;
             RCosplay record = series[Series];
             var parts = record.PartsRecords;
@@ -89,10 +90,35 @@ namespace PaimonPiercings
             _id = item.Id;
             Status = "id " + _id + " (unique " + _uid + ")";
             Plugin.Logger.LogInfo("[SFM-ACCEPT] costume: item " + Status + (template == null ? "; the game's nipple piercing record was not found" : ""));
-            // Also adds the enhancement entries: without Cosplay Loader the game's costume list is there only after the first load,
-            // so a slot is usually loaded already (NipplePiercings, observed 2026-11-26).
+            // Also adds the enhancement entries, for a slot loaded already (the title skipped, or initialising the list there failed).
             Sync();
             return true;
+        }
+
+        private static bool _initTried;
+        private const string CosplayLoaderGuid = "com.TetoraFetora.SFMCosplayLoaderMod";
+
+        /// <summary>
+        /// The game's costume list (<c>MCosplay.dict</c>) is lazy: without Cosplay Loader it stayed null at the title and was made only
+        /// during the first load, so the item came after it and the load gave it no entries. Initialised once when the title menu is up,
+        /// as Cosplay Loader's injection there does, the item is appended before any load and the game makes its entries itself
+        /// (NipplePiercings and the FMF session, 2026-11-26). Not with Cosplay Loader installed: it initialises the list itself, and
+        /// initialising it first appended the item before its outfits (observed) - its outfits keep their ids in the save, so one in
+        /// this series would get another id than its save has.
+        /// </summary>
+        private static Il2CppSystem.Collections.Generic.Dictionary<CosplayType, RCosplay> InitializeAtTitle()
+        {
+            if (_initTried || TitleSceneView.Instance == null) return null;
+            _initTried = true;
+            if (BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.ContainsKey(CosplayLoaderGuid)) return null;
+            try
+            {
+                MCosplay.CheckInitialize();
+                Plugin.Logger.LogInfo("[SFM-ACCEPT] costume: the game's costume list initialised at the title (" +
+                                      (MCosplay.dict == null ? "still empty" : MCosplay.dict.Count + " series") + ")");
+            }
+            catch (Exception e) { Plugin.Logger.LogWarning("costume: the game's costume list could not be initialised at the title, the item comes after the load: " + e.Message); }
+            return MCosplay.dict;
         }
 
         /// <summary>The worn state (config) into the game's equipped table, which the inventory reads directly.</summary>
@@ -112,13 +138,13 @@ namespace PaimonPiercings
 
         /// <summary>
         /// The item has the enhancement entries the game keeps for each record (<c>CosplayPartsReinforceEffectDict</c>: the game's
-        /// default, 3 ints; <c>CosplayReinforceLockState</c>: 4 bools). The game makes them for every record only for a new game, not
-        /// when it loads a slot, and the save never holds them (<see cref="SavePrefix"/>): without them <c>RCosplayParts.EffectIds</c>
-        /// threw KeyNotFoundException with the item worn at the stage start, she stayed outside the map and the game's exposure check
-        /// threw every frame (without Cosplay Loader, which hid it; observed 2026-11-26). Run when the item is appended (usually after
-        /// the first load), after every load, before the stage's costume setup and whenever the item is written into the equipped table
-        /// (<see cref="Sync"/>). L3 2026-11-26: a save with the item worn loads at the closet with 0 exceptions (before: outside the
-        /// map, 170 per 120 frames).
+        /// default, 3 ints; <c>CosplayReinforceLockState</c>: 4 bools). The game makes them on a load (or a new game) only for the records
+        /// it has then, and the save never holds them (<see cref="SavePrefix"/>): an item appended after the load had none, and
+        /// <c>RCosplayParts.EffectIds</c> threw KeyNotFoundException with the item worn at the stage start - she stayed outside the map
+        /// and the game's exposure check threw every frame (without Cosplay Loader; observed 2026-11-26). A safety net beside
+        /// <see cref="InitializeAtTitle"/>: run when the item is appended, after every load, before the stage's costume setup and
+        /// whenever the item is written into the equipped table (<see cref="Sync"/>). L3 2026-11-26: a save with the item worn loads at
+        /// the closet with 0 exceptions (before: outside the map, 170 per 120 frames).
         /// </summary>
         private static void EnsureEntries()
         {
