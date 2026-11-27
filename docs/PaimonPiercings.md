@@ -2,7 +2,8 @@
 
 Goal (user, 2026-11-24): "Nipple piercings with chains. Exactly the same like the character Paimon from the series Magi. Do research how
 they look & create only a visual." Then: "Think how to make this mod really good and high quality. Then implement it."
-Status 1.0.0: L3 (verified in game by the agent, 2026-11-24). Not released, not on GitHub.
+Status 1.0.0: L3 (verified in game by the agent, 2026-11-24). First release 2026-11-27 (github.com/FlanderDev-NSFW/SFM-PaimonPiercings),
+with the later fixes: loads without Cosplay Loader (the item appended at the title), the Online Shop no longer takes it off for good.
 
 ## Reference
 Looked at on the Magi wiki (https://magi.fandom.com/wiki/Paimon: manga page, anime still, anime promotional art; nothing copied, the
